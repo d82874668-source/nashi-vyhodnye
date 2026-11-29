@@ -10,9 +10,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - name: Build frontend
-        run: cd frontend && npm install && npm run build
-      - name: Install worker deps
+      - name: Prepare v5 static frontend
+        run: |
+          mkdir -p frontend/dist
+          cp v5/index.html frontend/dist/index.html
+          cp v5/theme.css frontend/dist/theme.css
+          cp v5/app.js frontend/dist/app.js
+      - name: Install Worker dependencies
         run: cd worker && npm install
       - name: Apply D1 migrations and deploy
         uses: cloudflare/wrangler-action@v3
