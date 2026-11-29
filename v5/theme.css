@@ -1,0 +1,57 @@
+/* Design pass 2 — warmer editorial app feel, clearer hierarchy, tactile controls */
+:root{--bg:#f3f1eb;--paper:#fffdf9;--ink:#29352f;--muted:#858b82;--line:#e5e3da;--green:#78927e;--deep:#405e50;--sage:#e5ece4;--terra:#bb806a;--cream:#eee5d7}
+body{background:radial-gradient(ellipse at 12% 0%,#e9ede5 0,transparent 32%),var(--bg)}
+.app{max-width:1120px;padding-left:clamp(18px,4vw,48px);padding-right:clamp(18px,4vw,48px)}
+.topbar{height:72px;border-bottom:0}
+.brand-icon{background:var(--paper);border:0;box-shadow:0 2px 10px #344c3d0a}
+.couple{background:#e8e9e1;border-radius:30px;padding:5px 10px 5px 5px}
+.profile-btn{width:36px;height:36px;border-radius:50%;background:var(--paper);box-shadow:0 2px 10px #344c3d0a}
+.welcome{padding:34px 0 24px}
+.welcome h1{font-family:Manrope,Arial,sans-serif;font-weight:600;letter-spacing:-2.8px;line-height:1.04}
+.welcome h1 em{font-family:var(--serif);font-weight:400;letter-spacing:-1px}
+.welcome-mark{border:0;background:#e5e9df;transform:none;width:88px;height:88px}
+.welcome-mark:before{border-color:#d4dbd1}
+.next-up{border-radius:14px;min-height:180px;background:linear-gradient(110deg,#e5ebe3,#e9eee6)}
+.next-copy h2{font-family:Manrope;font-size:25px;font-weight:600;letter-spacing:-.6px}
+.next-art{background:linear-gradient(145deg,#dce5d9,#cbd9cc)}
+.sun-shape{background:#ead9b7;box-shadow:0 0 0 13px #ead9b72a}
+.hill-shape{background:#91aa97}
+.weather-card{border:0;border-radius:12px;box-shadow:0 2px 12px #31463805;padding:15px 18px}
+.weather-icon{background:#f0e9dc}
+.section{margin-top:46px}
+.section-head{margin-bottom:16px}
+.section-head h2{font-family:Manrope;font-weight:600;font-size:clamp(25px,3vw,31px);letter-spacing:-1px}
+.section-number{border:0;background:#e7e9e1;border-radius:30px;width:auto;padding:6px 9px;font:600 9px Manrope;color:#79877a}
+.calendar-card{border:0;border-radius:14px;box-shadow:0 4px 24px #344c3d06;padding:21px 23px}
+.month-nav button{background:#f5f4ef;border:0}
+.day{border-radius:9px;min-height:49px;transition:background .15s,transform .15s}
+.day:active{transform:scale(.96)}
+.day.offday{background:#e6eee5;color:#486752}
+.day.workday{background:#f7f6f2;color:#a2a69e}
+.day.customday{background:#f4e7df}
+.day.selected{outline:2px solid #bd8c76;outline-offset:-2px}
+.selected-day-wrap{border:0;background:#f4f3ed;border-radius:10px;padding:12px 13px;margin-top:13px}
+.outline-btn{border-radius:20px;padding:9px 13px;background:#fffdf9}
+.chips{padding-bottom:13px}
+.chip{padding:10px 15px;border-radius:12px;border-color:#e2e2d9;background:#fffdf9}
+.chip.active{background:#405e50}
+.ideas{gap:12px}
+.idea{border:0;border-radius:13px;min-height:145px;padding:16px;background:var(--paper);box-shadow:0 3px 16px #344c3d07}
+.idea .symbol{width:38px;height:38px;border-radius:12px;background:#e9eee6}
+.idea strong{font-size:12px;letter-spacing:-.2px}
+.idea small{font-size:10px}
+.planner-section{border-radius:16px;background:linear-gradient(135deg,#456554,#587866);padding:30px}
+.planner-section h2{font-family:Manrope;font-size:34px;font-weight:600;letter-spacing:-1.4px}
+.planner-form select{border-radius:10px;background:#668272}
+.primary-btn{border-radius:10px;padding:15px}
+.plan-result{border-radius:10px}
+.memory-card{border-radius:13px;background:#e8ece4}
+.memory-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#dbe5d9}
+.bottom-nav{width:min(620px,calc(100% - 24px));bottom:10px;border:1px solid #e9e6de;border-radius:20px;padding:10px 13px calc(10px + env(safe-area-inset-bottom));box-shadow:0 8px 30px #2e3e3312;background:rgba(255,253,249,.94);gap:0;justify-content:space-around}
+.nav-item{font-size:9px;min-width:66px}
+.nav-item span{width:34px;height:28px;display:grid;place-items:center;border-radius:10px;font-size:18px}
+.nav-item.active span{background:#e8eee5;color:#456653}
+footer{margin-top:44px}
+@media(min-width:800px){.welcome{padding:42px 0 30px}.next-up{min-height:205px}.calendar-card{max-width:780px}.ideas{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:650px){.app{padding-left:15px;padding-right:15px}.welcome{padding:29px 0 22px}.welcome h1{font-size:46px;letter-spacing:-2.4px}.welcome-mark{width:70px;height:70px;font-size:13px}.next-up{border-radius:12px;min-height:154px}.next-copy{padding:16px}.next-copy h2{font-size:21px;line-height:1.2}.next-copy p{margin-bottom:11px}.weather-card{border-radius:11px;padding:12px}.section{margin-top:38px}.section-head h2{font-size:26px}.calendar-card{padding:15px 10px 12px;border-radius:13px}.day{min-height:39px;border-radius:7px;font-size:10px}.day small{font-size:6px}.legend{gap:9px;font-size:8px}.selected-day-wrap{padding:10px}.ideas{gap:9px}.idea{min-height:125px;padding:13px;border-radius:12px}.planner-section{margin-top:38px;padding:22px 17px;border-radius:14px}.planner-section h2{font-size:29px}.planner-form select{border-radius:9px}.bottom-nav{bottom:7px;width:calc(100% - 18px);border-radius:17px}.nav-item{min-width:54px;font-size:8px}.nav-item span{height:26px}footer{margin-top:36px}}
+@media(max-width:370px){.welcome h1{font-size:41px}.weather-meta{max-width:98px}.planner-form{grid-template-columns:1fr}.planner-section h2{font-size:28px}}
