@@ -1,0 +1,2 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+body{@apply bg-milk text-graphite antialiased;font-family:system-ui,sans-serif}

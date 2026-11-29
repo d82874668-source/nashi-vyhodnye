@@ -1,0 +1,184 @@
+export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string }
+class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
+const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
+const enc = new TextEncoder();
+async function hmac(key: Uint8Array<ArrayBuffer>, msg: string) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array<ArrayBuffer>(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
+}
+const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+const dnum = (s: string) => Math.floor(Date.parse(s) / 864e5);
+const iso = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
+const todayN = () => Math.floor(Date.now() / 864e5);
+const str = (v: unknown, max: number, req = false) => { const s = typeof v === "string" ? v.trim() : ""; if ((req && !s) || s.length > max) throw new HttpErr(400, "Некорректные данные"); return s; };
+const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+
+async function auth(req: Request, env: Env) {
+  const init = req.headers.get("X-Init-Data") || "", dev = req.headers.get("X-Dev-User") || "";
+  let u: { id: number; first_name?: string };
+  if (env.BOT_TOKEN && init) {
+    const p = new URLSearchParams(init), h = p.get("hash") || ""; p.delete("hash");
+    const check = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
+    const secret = await hmac(enc.encode("WebAppData"), env.BOT_TOKEN);
+    if (hex(await hmac(secret, check)) !== h) throw new HttpErr(401, "Неверная подпись Telegram");
+    if (Date.now() / 1000 - Number(p.get("auth_date")) > 86400) throw new HttpErr(401, "Сессия устарела, откройте приложение заново");
+    u = JSON.parse(p.get("user") || "{}");
+  } else if (env.DEV_MODE === "1" && /^\d+$/.test(dev)) u = { id: Number(dev), first_name: "Пользователь " + dev };
+  else throw new HttpErr(401, "Нужна авторизация через Telegram");
+  await env.DB.prepare("INSERT OR IGNORE INTO users(tg_id,name) VALUES(?,?)").bind(u.id, u.first_name || "").run();
+  return (await env.DB.prepare("SELECT * FROM users WHERE tg_id=?").bind(u.id).first()) as any;
+}
+const pairOf = (u: any): number => { if (!u.pair_id) throw new HttpErr(409, "Сначала создайте пару или примите приглашение"); return u.pair_id; };
+
+const CATS: Record<string, string> = { bowling: '["leisure"="bowling_alley"]', billiards: '["sport"="billiards"]', cinema: '["amenity"="cinema"]', karaoke: '["amenity"="karaoke_box"]', karting: '["sport"="karting"]', pc_club: '["leisure"="internet_cafe"]', spa: '["leisure"="sauna"]', ice_rink: '["leisure"="ice_rink"]', restaurant: '["amenity"="restaurant"]', cafe: '["amenity"="cafe"]', paintball: '["sport"="paintball"]', mini_golf: '["leisure"="miniature_golf"]', water_park: '["leisure"="water_park"]', park: '["leisure"="park"]', tennis: '["sport"="tennis"]', table_tennis: '["sport"="table_tennis"]', pottery: '["craft"="pottery"]', arcade: '["leisure"="amusement_arcade"]' };
+
+async function weather(lat: number, lon: number) {
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=7&current=temperature_2m,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max`);
+  if (!r.ok) throw new HttpErr(502, "Open-Meteo недоступен, попробуйте позже"); return (await r.json()) as any;
+}
+async function places(cat: string, lat: number, lon: number) {
+  if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
+  const q = `[out:json][timeout:25];nwr${CATS[cat]}(around:7000,${lat},${lon});out center 30;`;
+  const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: new URLSearchParams({ data: q }) });
+  if (!r.ok) throw new HttpErr(502, "Overpass API недоступен, попробуйте позже");
+  return ((await r.json()) as any).elements.flatMap((e: any) => {
+    const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon; if (!t.name || la == null) return [];
+    return [{ name: t.name, address: [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") || "Нет данных", lat: la, lon: lo, category: cat, hours: t.opening_hours || "Нет данных", map: `https://www.openstreetmap.org/${e.type}/${e.id}` }];
+  });
+}
+const mood = (t: number, rain: number, wind: number): [string, string[]] =>
+  wind >= 40 ? ["ветер", ["bowling", "cinema", "karaoke", "spa"]] : rain >= 50 ? ["дождь", ["cinema", "billiards", "bowling", "karaoke", "pc_club"]]
+  : t <= 5 ? ["холодно", ["spa", "restaurant", "pottery"]] : ["хорошо", ["park", "karting", "mini_golf", "cafe"]];
+
+async function status(env: Env, pid: number, start: string, days: number[]) {
+  const ov = new Map<string, string>(); (await env.DB.prepare("SELECT day,kind FROM overrides WHERE pair_id=?").bind(pid).all()).results.forEach((r: any) => ov.set(r.day, r.kind));
+  return days.map(n => ({ day: iso(n), status: ov.get(iso(n)) || ((((n - dnum(start)) % 4) + 4) % 4 < 2 ? "work" : "rest") }));
+}
+
+async function api(req: Request, env: Env, path: string): Promise<Response> {
+  const u = await auth(req, env), m = req.method, db = env.DB;
+  const body: any = m === "GET" || m === "DELETE" ? {} : await req.json().catch(() => ({}));
+  const coords = async () => { const p: any = await db.prepare("SELECT lat,lon FROM pairs WHERE id=?").bind(pairOf(u)).first(); if (p.lat == null) throw new HttpErr(400, "Укажите координаты в профиле"); return p as { lat: number; lon: number }; };
+  let g: RegExpMatchArray | null;
+  if (m === "GET" && path === "/me") {
+    let pair: any = null;
+    if (u.pair_id) { pair = await db.prepare("SELECT * FROM pairs WHERE id=?").bind(u.pair_id).first(); pair.members = (await db.prepare("SELECT tg_id,name FROM users WHERE pair_id=?").bind(u.pair_id).all()).results; }
+    return json({ user: u, pair, bot: env.BOT_USERNAME });
+  }
+  if ((m === "POST" || m === "PUT") && path === "/pair") {
+    if (!isDay(body.start_date)) throw new HttpErr(400, "Некорректная дата");
+    const city = str(body.city, 80), lat = num(body.lat), lon = num(body.lon);
+    if (m === "PUT") { await db.prepare("UPDATE pairs SET start_date=?,city=?,lat=?,lon=? WHERE id=?").bind(body.start_date, city, lat, lon, pairOf(u)).run(); return json({ ok: true }); }
+    const code = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+    const r = await db.prepare("INSERT INTO pairs(code,start_date,city,lat,lon) VALUES(?,?,?,?,?)").bind(code, body.start_date, city, lat, lon).run();
+    await db.prepare("UPDATE users SET pair_id=? WHERE tg_id=?").bind(r.meta.last_row_id, u.tg_id).run(); return json({ ok: true });
+  }
+  if (m === "GET" && path === "/invite") { const p: any = await db.prepare("SELECT code FROM pairs WHERE id=?").bind(pairOf(u)).first(); return json({ code: p.code, link: `https://t.me/${env.BOT_USERNAME}?start=${p.code}` }); }
+  if (m === "POST" && (g = path.match(/^\/join\/(\w+)$/))) {
+    const p: any = await db.prepare("SELECT id FROM pairs WHERE code=?").bind(g[1]).first(); if (!p) throw new HttpErr(404, "Приглашение не найдено");
+    const n: any = await db.prepare("SELECT COUNT(*) n FROM users WHERE pair_id=?").bind(p.id).first(); if (n.n >= 2) throw new HttpErr(409, "В паре уже двое");
+    await db.prepare("UPDATE users SET pair_id=? WHERE tg_id=?").bind(p.id, u.tg_id).run(); return json({ ok: true });
+  }
+  if (m === "GET" && path === "/calendar") {
+    const p: any = await db.prepare("SELECT start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
+    const days = Math.min(Number(new URL(req.url).searchParams.get("days")) || 120, 400);
+    return json(await status(env, u.pair_id, p.start_date, Array.from({ length: days }, (_, i) => todayN() + i)));
+  }
+  if (m === "POST" && path === "/calendar/override") {
+    if (!isDay(body.day) || !["work", "rest", "vacation", "reset"].includes(body.kind)) throw new HttpErr(400, "Некорректные данные");
+    if (body.kind === "reset") await db.prepare("DELETE FROM overrides WHERE pair_id=? AND day=?").bind(pairOf(u), body.day).run();
+    else await db.prepare("REPLACE INTO overrides VALUES(?,?,?)").bind(pairOf(u), body.day, body.kind).run(); return json({ ok: true });
+  }
+  if (m === "GET" && path === "/weather") { const c = await coords(); return json(await weather(c.lat, c.lon)); }
+  if (m === "GET" && path === "/categories") return json(Object.keys(CATS));
+  if (m === "GET" && path === "/places") { const c = await coords(); return json(await places(new URL(req.url).searchParams.get("category") || "", c.lat, c.lon)); }
+  if (m === "POST" && path === "/ai") {
+    if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
+    const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
+    const [mo, cats] = mood(d.temperature_2m_max[0], d.precipitation_probability_max[0] ?? 0, d.wind_speed_10m_max[0]);
+    const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
+    let found: any[] = []; for (const cat of cats.slice(0, 3)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
+    if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
+    if (!env.OPENAI_API_KEY) return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. Подходящие категории: ${cats.join(", ")}. Задайте OPENAI_API_KEY для развёрнутого плана.` });
+    const ctx = { режим: body.mode, бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
+    const r = await fetch((env.OPENAI_BASE_URL || "https://api.openai.com/v1") + "/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4o-mini", messages: [{ role: "system", content: "Ты планировщик свиданий. Отвечай по-русски. Используй ТОЛЬКО места из реальные_места. Цены, рейтинги и адреса не выдумывай: пиши «Нет данных»." }, { role: "user", content: JSON.stringify(ctx) }] }) });
+    if (!r.ok) throw new HttpErr(502, "ИИ-провайдер вернул ошибку");
+    return json({ source: "llm", weather: mo, places: found.slice(0, 8), text: ((await r.json()) as any).choices[0].message.content });
+  }
+  if (m === "GET" && path === "/plans") {
+    const rows: any[] = (await db.prepare("SELECT * FROM plans WHERE pair_id=? ORDER BY day").bind(pairOf(u)).all()).results;
+    for (const p of rows) p.votes = (await db.prepare("SELECT tg_id FROM votes WHERE plan_id=?").bind(p.id).all()).results.map((v: any) => v.tg_id);
+    return json(rows);
+  }
+  if (m === "POST" && path === "/plans") {
+    if (!isDay(body.day)) throw new HttpErr(400, "Некорректная дата");
+    await db.prepare("INSERT INTO plans(pair_id,day,title,note,author) VALUES(?,?,?,?,?)").bind(pairOf(u), body.day, str(body.title, 120, true), str(body.note, 1000), u.tg_id).run();
+    const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id, u.tg_id).first();
+    if (mate) await tgSend(env, mate.tg_id, `${u.name} предлагает: ${body.title} (${body.day})`);
+    return json({ ok: true });
+  }
+  if (m === "POST" && (g = path.match(/^\/plans\/(\d+)\/vote$/))) {
+    if (!(await db.prepare("SELECT 1 x FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first())) throw new HttpErr(404, "План не найден");
+    await db.prepare("INSERT OR IGNORE INTO votes VALUES(?,?)").bind(g[1], u.tg_id).run();
+    const n: any = await db.prepare("SELECT COUNT(*) n FROM votes WHERE plan_id=?").bind(g[1]).first();
+    if (n.n >= 2) await db.prepare("UPDATE plans SET status='confirmed' WHERE id=?").bind(g[1]).run(); return json({ votes: n.n });
+  }
+  if (m === "DELETE" && (g = path.match(/^\/plans\/(\d+)$/))) { await db.prepare("DELETE FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).run(); return json({ ok: true }); }
+  if (m === "GET" && path === "/favorites") return json((await db.prepare("SELECT * FROM favorites WHERE pair_id=?").bind(pairOf(u)).all()).results);
+  if (m === "POST" && path === "/favorites") { await db.prepare("INSERT INTO favorites(pair_id,title,category,lat,lon) VALUES(?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), str(body.category, 40), num(body.lat), num(body.lon)).run(); return json({ ok: true }); }
+  if (m === "GET" && path === "/memories") return json((await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC").bind(pairOf(u)).all()).results);
+  if (m === "POST" && path === "/memories") {
+    const rt = Number(body.rating); if (!isDay(body.day) || !(rt >= 1 && rt <= 5)) throw new HttpErr(400, "Некорректные данные");
+    await db.prepare("INSERT INTO memories(pair_id,title,day,rating,comment) VALUES(?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), body.day, rt, str(body.comment, 1000)).run(); return json({ ok: true });
+  }
+  if (m === "PUT" && (g = path.match(/^\/notify\/([01])$/))) { await db.prepare("UPDATE users SET notify=? WHERE tg_id=?").bind(Number(g[1]), u.tg_id).run(); return json({ ok: true }); }
+  throw new HttpErr(404, "Не найдено");
+}
+
+async function tgSend(env: Env, chat: number, text: string, markup?: unknown) {
+  await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text, reply_markup: markup }) }).catch(() => {});
+}
+
+async function webhook(req: Request, env: Env) {
+  if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  const upd: any = await req.json(), msg = upd.message;
+  if (msg?.text?.startsWith("/start")) {
+    const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && /^\w+$/.test(arg) ? `?join=${arg}` : "");
+    await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
+  }
+  return new Response("ok");
+}
+
+async function reminders(env: Env) {
+  const pairs: any[] = (await env.DB.prepare("SELECT id,start_date,lat,lon FROM pairs").all()).results, t = todayN();
+  for (const p of pairs) {
+    const [a, b] = await status(env, p.id, p.start_date, [t, t + 1]);
+    const users: any[] = (await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=? AND notify=1").bind(p.id).all()).results;
+    let text = "";
+    if (a.status === "work" && b.status === "rest") text = "Завтра начинаются выходные: самое время выбрать план.";
+    else if (a.status === "rest") {
+      const pl: any = await env.DB.prepare("SELECT title FROM plans WHERE pair_id=? AND day=? AND status='confirmed'").bind(p.id, a.day).first();
+      if (pl) text = `Сегодня по плану: ${pl.title}.`;
+      if (p.lat != null && !text) { try { const d = (await weather(p.lat, p.lon)).daily; if ((d.precipitation_probability_max[0] ?? 0) >= 60) text = "Сегодня высока вероятность осадков: откройте приложение и подберите план для непогоды."; } catch { /* погода недоступна */ } }
+    }
+    if (text) for (const u of users) await tgSend(env, u.tg_id, text);
+  }
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname === "/tg" && req.method === "POST") return await webhook(req, env);
+      if (url.pathname.startsWith("/api/")) return await api(req, env, url.pathname.slice(4));
+    } catch (e) {
+      if (e instanceof HttpErr) return json({ detail: e.message }, e.status);
+      console.error(e); return json({ detail: "Внутренняя ошибка сервера" }, 500);
+    }
+    return env.ASSETS.fetch(req);
+  },
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(reminders(env)); },
+};
