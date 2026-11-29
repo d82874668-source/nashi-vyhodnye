@@ -83,8 +83,9 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "GET" && path === "/calendar") {
     const p: any = await db.prepare("SELECT start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
-    const days = Math.min(Number(new URL(req.url).searchParams.get("days")) || 120, 400);
-    return json(await status(env, u.pair_id, p.start_date, Array.from({ length: days }, (_, i) => todayN() + i)));
+    const q = new URL(req.url).searchParams, days = Math.min(Number(q.get("days")) || 120, 400);
+    const t0 = isDay(q.get("today")) ? dnum(q.get("today")!) : todayN();
+    return json(await status(env, u.pair_id, p.start_date, Array.from({ length: days }, (_, i) => t0 + i)));
   }
   if (m === "POST" && path === "/calendar/override") {
     if (!isDay(body.day) || !["work", "rest", "vacation", "reset"].includes(body.kind)) throw new HttpErr(400, "Некорректные данные");

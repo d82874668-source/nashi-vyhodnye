@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { api } from "./api";
+import { api, localISO } from "./api";
 const RU: Record<string,string> = { bowling:"Боулинг", billiards:"Бильярд", cinema:"Кино", karaoke:"Караоке", karting:"Картинг", pc_club:"Компьютерный клуб", spa:"SPA и хамам", ice_rink:"Каток", restaurant:"Ресторан", cafe:"Кафе", paintball:"Пейнтбол", mini_golf:"Мини-гольф", water_park:"Аквапарк", park:"Парк", tennis:"Теннис", table_tennis:"Настольный теннис", pottery:"Гончарная мастерская", arcade:"Игровые автоматы" };
 const TABS = ["Главная","Календарь","Места","Планы","Профиль"];
 const card = "rounded-3xl bg-white/70 p-5 ring-1 ring-beige";
@@ -11,7 +11,7 @@ const ICONS = ["M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z","M4 6h16
 function useErr() { const [e, set] = useState(""); return [e, set, e && <p className="rounded-xl bg-terra/10 p-3 text-sm text-terra">{e}</p>] as const; }
 
 function Setup({ done }: { done: () => void }) {
-  const [start, setStart] = useState(new Date().toISOString().slice(0,10)); const [city, setCity] = useState("");
+  const [start, setStart] = useState(localISO()); const [city, setCity] = useState("");
   const [lat, setLat] = useState(""); const [lon, setLon] = useState(""); const [code, setCode] = useState(new URLSearchParams(location.search).get("join") || "");
   const [err, setErr, E] = useErr();
   return <div className="space-y-3 p-4"><h1 className="font-display text-4xl font-medium">Наши выходные</h1>{E}
@@ -28,7 +28,7 @@ function Setup({ done }: { done: () => void }) {
 function Home({ me }: { me: any }) {
   const [w, setW] = useState<any>(null); const [cal, setCal] = useState<any[]>([]); const [ai, setAi] = useState<any>(null);
   const [busy, setBusy] = useState(false); const [err, setErr, E] = useErr();
-  useEffect(() => { api("/weather").then(setW).catch(x=>setErr(x.message)); api("/calendar?days=14").then(setCal).catch(x=>setErr(x.message)); }, []);
+  useEffect(() => { api("/weather").then(setW).catch(x=>setErr(x.message)); api(`/calendar?days=14&today=${localISO()}`).then(setCal).catch(x=>setErr(x.message)); }, []);
   const next = cal.find(d => d.status !== "work");
   const left = next ? Math.round((+D(next.day) - +D(cal[0].day)) / 864e5) : null;
   const head = left === null ? "Нет данных" : left === 0 ? "Сегодня выходной" : left === 1 ? "Выходные уже завтра" : `Выходные через ${left} ${left < 5 ? "дня" : "дней"}`;
@@ -49,7 +49,7 @@ function Home({ me }: { me: any }) {
 
 function Calendar() {
   const [cal, setCal] = useState<any[]>([]); const [err, setErr, E] = useErr();
-  const load = useCallback(() => api("/calendar?days=90").then(setCal).catch(x=>setErr(x.message)), []);
+  const load = useCallback(() => api(`/calendar?days=90&today=${localISO()}`).then(setCal).catch(x=>setErr(x.message)), []);
   useEffect(() => { load(); }, [load]);
   const col: any = { work: "bg-beige/60 text-graphite/50", rest: "bg-sage text-white", vacation: "bg-terra text-white" };
   const set = (day: string, status: string) => { const kinds = ["work","rest","vacation","reset"]; const k = kinds[(kinds.indexOf(status)+1) % 3]; api("/calendar/override","POST",{day,kind:k}).then(load).catch(x=>setErr(x.message)); };
@@ -70,7 +70,7 @@ function Places() {
 }
 
 function Plans() {
-  const [plans, setPlans] = useState<any[]>([]); const [title, setTitle] = useState(""); const [day, setDay] = useState(new Date().toISOString().slice(0,10)); const [err, setErr, E] = useErr();
+  const [plans, setPlans] = useState<any[]>([]); const [title, setTitle] = useState(""); const [day, setDay] = useState(localISO()); const [err, setErr, E] = useErr();
   const me = Number(localStorage.getItem("dev")); const load = useCallback(() => api("/plans").then(setPlans).catch(x=>setErr(x.message)), []);
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, [load]);
   return <div className="space-y-3 p-4"><h1 className="font-display text-3xl font-medium">Наши планы</h1>{E}
@@ -81,7 +81,7 @@ function Plans() {
 }
 
 function Profile({ me, reload }: { me: any; reload: () => void }) {
-  const [link, setLink] = useState(""); const [mem, setMem] = useState<any[]>([]); const [f, setF] = useState({ title:"", day:new Date().toISOString().slice(0,10), rating:5, comment:"" }); const [err, setErr, E] = useErr();
+  const [link, setLink] = useState(""); const [mem, setMem] = useState<any[]>([]); const [f, setF] = useState({ title:"", day:localISO(), rating:5, comment:"" }); const [err, setErr, E] = useErr();
   const load = () => api("/memories").then(setMem).catch(x=>setErr(x.message)); useEffect(() => { load(); }, []);
   return <div className="space-y-3 p-4"><h1 className="font-display text-3xl font-medium">Профиль</h1>{E}
     <div className={card}><p>{me.user.name}, в паре: {me.pair.members.length}/2</p>

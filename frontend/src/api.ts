@@ -6,3 +6,5 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown)
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || "Ошибка сервера"); }
   return r.json();
 }
+
+export const localISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
