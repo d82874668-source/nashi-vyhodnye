@@ -17,3 +17,8 @@
 9. В @BotFather: `/setmenubutton` → ваш бот → адрес Worker. Напишите боту /start.
 
 Напоминания приходят по cron раз в сутки (05:00 UTC). Python-версия в `backend/` и `bot/` оставлена для локальной разработки.
+
+## Автодеплой через GitHub Actions
+После первого ручного деплоя (шаги 1-9) и коммита настоящего `database_id` в `worker/wrangler.toml`:
+в репозитории Settings → Secrets and variables → Actions добавьте `CLOUDFLARE_API_TOKEN` (шаблон «Edit Cloudflare Workers» + право D1: Edit) и `CLOUDFLARE_ACCOUNT_ID`.
+Дальше каждый push в `main` собирает фронтенд, применяет миграции и деплоит Worker. Секреты BOT_TOKEN и WEBHOOK_SECRET остаются в Cloudflare.
