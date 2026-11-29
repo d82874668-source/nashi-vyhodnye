@@ -1,2 +1,6 @@
 @tailwind base; @tailwind components; @tailwind utilities;
-body{@apply bg-milk text-graphite antialiased;font-family:system-ui,sans-serif}
+body{@apply bg-milk text-graphite antialiased;font-family:Manrope,system-ui,sans-serif;background-image:radial-gradient(60rem 30rem at 100% -10%,rgba(185,105,75,.08),transparent)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #6F8574;outline-offset:2px}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.ribbon{animation:rise .5s ease-out both}
+@media (prefers-reduced-motion:reduce){.ribbon{animation:none}}

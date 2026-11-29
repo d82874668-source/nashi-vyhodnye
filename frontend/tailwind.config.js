@@ -1,2 +1,2 @@
-export default { content: ["./index.html","./src/**/*.{ts,tsx}"], theme: { extend: { colors: {
- milk:"#FAF6EF", beige:"#EADFCB", graphite:"#2B2B2B", sage:"#7C9082", terra:"#C46A4A" } } } };
+export default { content: ["./index.html","./src/**/*.{ts,tsx}"], theme: { extend: { fontFamily: { display: ["Lora","Georgia","serif"] }, colors: {
+ milk:"#F8F3EA", beige:"#E7DCC9", graphite:"#2E2D2B", sage:"#6F8574", terra:"#B9694B" } } } };
