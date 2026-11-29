@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f0">
+<meta name="description" content="Общее пространство для ваших выходных: график, идеи и совместные планы.">
+<title>Наши выходные</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/theme.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div class="app" id="top">
+<header class="topbar">
+  <a class="brand" href="#top"><span class="brand-icon">н</span><span>наши<br>выходные</span></a>
+  <div class="couple"><span class="avatar avatar-one">К</span><span class="avatar avatar-two">Д</span><span class="couple-label">ВМЕСТЕ</span></div>
+  <button class="profile-btn" id="profileBtn" aria-label="Профиль">•••</button>
+</header>
+<main>
+<section class="welcome">
+  <div class="welcome-copy">
+    <span class="eyebrow">ВАШЕ ОБЩЕЕ ПРОСТРАНСТВО</span>
+    <h1>Время<br>быть <em>вместе.</em></h1>
+    <p>Планы, маленькие приключения и выходные, которые хочется запомнить.</p>
+  </div>
+  <div class="welcome-mark" aria-hidden="true"><span>для<br>двоих</span><i>↗</i></div>
+</section>
+
+<section class="next-up">
+  <div class="next-copy">
+    <span class="eyebrow">БЛИЖАЙШИЙ СОВМЕСТНЫЙ ДЕНЬ</span>
+    <h2 id="nextDayTitle">Ваши выходные</h2>
+    <p id="nextDayText">Сверимся с графиком и выберем, чем заняться.</p>
+    <button class="text-action" data-scroll="calendar-panel">Открыть календарь <span>→</span></button>
+  </div>
+  <div class="next-art"><div class="sun-shape"></div><div class="hill-shape"></div><span>01</span></div>
+</section>
+
+<section class="weather-card">
+  <div class="weather-icon" id="weatherIcon">☀</div>
+  <div class="weather-info"><span class="eyebrow">ПОГОДА СЕЙЧАС · <span id="weatherCity">БАКУ</span></span><strong id="temp">—°</strong><span id="weatherDesc">Загружаем прогноз…</span></div>
+  <div class="weather-meta"><span id="wind">Ветер —</span><span id="rain">Осадки —</span><button id="refreshWeather" class="refresh-btn" aria-label="Обновить погоду">↻</button></div>
+</section>
+
+<section class="section calendar-section" id="calendar-panel">
+  <div class="section-head"><div><span class="eyebrow">ВАШ РИТМ 2 / 2</span><h2>Общий календарь</h2><p>Отмечайте смены и заранее находите свободное время.</p></div><span class="section-number">01</span></div>
+  <div class="calendar-card">
+    <div class="calendar-top"><div><span class="eyebrow">ГРАФИК</span><h3 id="monthTitle">Ноябрь 2026</h3></div><div class="month-nav"><button id="prevMonth" aria-label="Предыдущий месяц">‹</button><button id="nextMonth" aria-label="Следующий месяц">›</button></div></div>
+    <div class="legend"><span><i class="dot off"></i>Выходной</span><span><i class="dot work"></i>Смена</span><span><i class="dot custom"></i>Изменён</span></div>
+    <div class="weekdays"><span>ПН</span><span>ВТ</span><span>СР</span><span>ЧТ</span><span>ПТ</span><span>СБ</span><span>ВС</span></div>
+    <div class="days" id="calendarDays"></div>
+    <div class="selected-day-wrap"><div><span class="eyebrow">ВЫБРАННЫЙ ДЕНЬ</span><div class="selected-day" id="selectedDay"></div></div><button class="outline-btn" id="toggleDay">Изменить день</button></div>
+  </div>
+</section>
+
+<section class="section" id="places-section">
+  <div class="section-head"><div><span class="eyebrow">ИДЕИ ДЛЯ ВАС</span><h2>Чем займёмся?</h2><p>Выберите настроение — идеи подстроятся под вас.</p></div><span class="section-number">02</span></div>
+  <div class="chips" id="categories">
+    <button class="chip active" data-cat="all">Всё</button><button class="chip" data-cat="active">Активно</button><button class="chip" data-cat="relax">Отдых</button><button class="chip" data-cat="food">Еда</button><button class="chip" data-cat="outside">На воздухе</button><button class="chip" data-cat="calm">Творчество</button>
+  </div>
+  <div class="ideas" id="ideas"></div>
+</section>
+
+<section class="planner-section" id="planner">
+  <div class="planner-top"><span class="eyebrow">ИДЕЯ ДЛЯ СЛЕДУЮЩЕГО ВЫХОДНОГО</span><span class="planner-star">✳</span></div>
+  <h2>Не хочется<br>выбирать самим?</h2>
+  <p class="planner-intro">Подберём несколько вариантов по настроению, бюджету и погоде.</p>
+  <div class="planner-form">
+    <label>Бюджет на двоих<select id="budget"><option value="any">Без ограничений</option><option value="low">До 30 AZN</option><option value="mid">30–80 AZN</option><option value="high">От 80 AZN</option></select></label>
+    <label>Настроение<select id="mood"><option value="any">Удиви нас</option><option value="active">Хочется движения</option><option value="calm">Спокойный вечер</option><option value="romantic">Романтика</option></select></label>
+  </div>
+  <button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button>
+  <div id="planResult" class="plan-result" hidden></div>
+  <p class="planner-disclaimer">Пока это подборка идей, а не бронирование реальных мест.</p>
+</section>
+
+<section class="section memory-section">
+  <div class="section-head"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Уже побывали</h2><p>Сохраняйте места, в которые захочется вернуться.</p></div><span class="section-number">03</span></div>
+  <div class="memory-card"><span class="memory-icon">∞</span><div><strong id="visitedCount">0 мест</strong><p id="visitedList">Здесь будут ваши совместные открытия.</p></div></div>
+</section>
+</main>
+<footer><span>НАШИ ВЫХОДНЫЕ</span><span>БОЛЬШЕ ВРЕМЕНИ ДРУГ ДЛЯ ДРУГА</span></footer>
+<nav class="bottom-nav">
+<button class="nav-item active" data-target="top"><span>⌂</span>Главная</button>
+<button class="nav-item" data-target="calendar-panel"><span>▦</span>Календарь</button>
+<button class="nav-item" data-target="places-section"><span>⌕</span>Идеи</button>
+<button class="nav-item" data-target="planner"><span>♡</span>План</button>
+</nav>
+</div>
+<script src="/app.js"></script>
+</body></html>
