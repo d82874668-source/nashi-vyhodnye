@@ -1,6 +1,6 @@
 import { v5Files } from "./v5-assets";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
-  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string }
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
 const enc = new TextEncoder();
@@ -113,16 +113,33 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, 4)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
-    if (!env.OPENAI_API_KEY) {
-      const plan = mo === "ветер" || mo === "дождь" ? "Из-за погоды лучше выбрать место в помещении: кафе или ресторан, затем кино, боулинг или SPA." : "Можно начать с прогулки в парке, а затем зайти в кафе или ресторан.";
-      const availability = found.length ? `Нашёл мест: ${found.length}. Выберите подходящее из списка.` : "Каталог мест временно не ответил. Попробуйте обновить подборку чуть позже.";
-      return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. ${plan} ${availability}` });
-    }
     const ctx = { режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
-    const r = await fetch((env.OPENAI_BASE_URL || "https://api.openai.com/v1") + "/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4o-mini", messages: [{ role: "system", content: "Ты планировщик свиданий. Отвечай по-русски. Используй ТОЛЬКО места из реальные_места. Цены, рейтинги и адреса не выдумывай: пиши «Нет данных»." }, { role: "user", content: JSON.stringify(ctx) }] }) });
-    if (!r.ok) throw new HttpErr(502, "ИИ-провайдер вернул ошибку");
-    return json({ source: "llm", weather: mo, places: found.slice(0, 8), text: ((await r.json()) as any).choices[0].message.content });
+    const system = "Ты планировщик свиданий. Отвечай по-русски, кратко и конкретно. Используй ТОЛЬКО места из реальные_места. Не выдумывай заведения, цены, рейтинги, адреса и часы. Учитывай погоду, настроение, бюджет и уже посещённые места. Предложи последовательный план для двоих.";
+    const prompt = JSON.stringify(ctx);
+    const providers: Array<{ name: string; run: () => Promise<string> }> = [];
+    if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.7 }), signal: AbortSignal.timeout(18000) });
+      if (!r.ok) throw new Error("OpenRouter HTTP " + r.status);
+      const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("OpenRouter returned empty response"); return t;
+    }});
+    if (env.GROQ_API_KEY) providers.push({ name: "groq", run: async () => {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.7 }), signal: AbortSignal.timeout(18000) });
+      if (!r.ok) throw new Error("Groq HTTP " + r.status);
+      const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("Groq returned empty response"); return t;
+    }});
+    if (env.GOOGLE_OAUTH_TOKEN) providers.push({ name: "google", run: async () => {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } }), signal: AbortSignal.timeout(18000) });
+      if (!r.ok) throw new Error("Google Gemini HTTP " + r.status);
+      const j: any = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join(""); if (!t) throw new Error("Google Gemini returned empty response"); return t;
+    }});
+    for (const provider of providers) {
+      try { const text = await provider.run(); return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text }); }
+      catch (e) { console.warn("AI provider failed:", provider.name, e); }
+    }
+    const plan = mo === "ветер" || mo === "дождь" ? "Из-за погоды лучше выбрать место в помещении: кафе или ресторан, затем кино, боулинг или SPA." : "Можно начать с прогулки в парке, а затем зайти в кафе или ресторан.";
+    const availability = found.length ? `Нашёл мест: ${found.length}. Выберите подходящее из списка.` : "Каталог мест временно не ответил. Попробуйте обновить подборку чуть позже.";
+    const reason = providers.length ? "Сейчас ИИ-сервисы недоступны, поэтому подготовил запасной вариант." : "ИИ-провайдеры пока не настроены, поэтому подготовил базовый вариант.";
+    return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. ${reason} ${plan} ${availability}` });
   }
   if (m === "GET" && path === "/plans") {
     const rows: any[] = (await db.prepare("SELECT * FROM plans WHERE pair_id=? ORDER BY day").bind(pairOf(u)).all()).results;
