@@ -39,10 +39,20 @@
   <div class="next-art"><div class="sun-shape"></div><div class="hill-shape"></div><span>01</span></div>
 </section>
 
-<section class="weather-card">
-  <div class="weather-icon" id="weatherIcon">☀</div>
-  <div class="weather-info"><span class="eyebrow">ПОГОДА СЕЙЧАС · <span id="weatherCity">БАКУ</span></span><strong id="temp">—°</strong><span id="weatherDesc">Загружаем прогноз…</span></div>
-  <div class="weather-meta"><span id="wind">Ветер —</span><span id="rain">Осадки —</span><button id="refreshWeather" class="refresh-btn" aria-label="Обновить погоду">↻</button></div>
+<section class="section weather-section" id="weather-section">
+  <div class="section-head"><div><span class="eyebrow">ПРОГНОЗ И ПОГОДНЫЕ УСЛОВИЯ</span><h2>Погода в <span id="weatherCity">вашем городе</span></h2><p>Подробно и простыми словами — сейчас и на ближайшую неделю.</p></div><button id="refreshWeather" class="refresh-btn" aria-label="Обновить погоду" title="Обновить погоду">↻</button></div>
+  <div class="weather-current">
+    <div class="weather-current-main"><div class="weather-icon" id="weatherIcon">☀</div><div><span class="eyebrow">СЕЙЧАС</span><strong id="weatherTemp">—°</strong><b id="weatherCondition">Загружаем прогноз…</b><small id="weatherFeels">Ощущается как —°</small></div></div>
+    <div class="weather-details">
+      <div class="weather-detail"><span>Влажность</span><strong id="weatherHumidity">—</strong></div>
+      <div class="weather-detail"><span>Ветер</span><strong id="weatherWind">—</strong><small id="weatherGust">Порывы —</small></div>
+      <div class="weather-detail"><span>Дождь сейчас</span><strong id="weatherRain">—</strong></div>
+      <div class="weather-detail"><span>Вероятность дождя сегодня</span><strong id="weatherRainChance">—</strong></div>
+    </div>
+    <div class="weather-sun"><span>Восход <strong id="weatherSunrise">—</strong></span><span>Закат <strong id="weatherSunset">—</strong></span></div>
+  </div>
+  <div class="forecast-heading"><div><span class="eyebrow">НА БЛИЖАЙШИЕ 7 ДНЕЙ</span><h3>Что будет с погодой</h3></div><span id="weatherUpdated" class="weather-updated">Обновляем…</span></div>
+  <div class="forecast-week" id="weatherWeek"><div class="forecast-loading">Загружаем прогноз на неделю…</div></div>
 </section>
 
 <section class="section calendar-section" id="calendar-panel">
