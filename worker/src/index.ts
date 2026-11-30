@@ -55,7 +55,7 @@ const mood = (t: number, rain: number, wind: number): [string, string[]] =>
 
 async function status(env: Env, pid: number, start: string, days: number[]) {
   const ov = new Map<string, string>(); (await env.DB.prepare("SELECT day,kind FROM overrides WHERE pair_id=?").bind(pid).all()).results.forEach((r: any) => ov.set(r.day, r.kind));
-  return days.map(n => ({ day: iso(n), status: ov.get(iso(n)) || ((((n - dnum(start)) % 4) + 4) % 4 < 2 ? "rest" : "work") }));
+  return days.map(n => ({ day: iso(n), status: ov.get(iso(n)) || ((((n - dnum(start)) % 4) + 4) % 4 < 2 ? "work" : "rest") }));
 }
 
 async function api(req: Request, env: Env, path: string): Promise<Response> {
