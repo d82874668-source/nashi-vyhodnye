@@ -99,12 +99,14 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "POST" && path === "/ai") {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
     const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
-    const [mo, cats] = mood(d.temperature_2m_max[0], d.precipitation_probability_max[0] ?? 0, d.wind_speed_10m_max[0]);
+    const [mo, weatherCats] = mood(d.temperature_2m_max[0], d.precipitation_probability_max[0] ?? 0, d.wind_speed_10m_max[0]);
+    const pref = str(body.mood, 30);
+    const cats = pref === "active" ? ["bowling", "karting", "billiards", "arcade"] : pref === "romantic" ? ["restaurant", "cafe", "park", "spa"] : pref === "calm" ? ["cinema", "billiards", "spa", "pottery"] : weatherCats;
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, 3)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
     if (!env.OPENAI_API_KEY) return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. Подходящие категории: ${cats.join(", ")}. Задайте OPENAI_API_KEY для развёрнутого плана.` });
-    const ctx = { режим: body.mode, бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
+    const ctx = { режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
     const r = await fetch((env.OPENAI_BASE_URL || "https://api.openai.com/v1") + "/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4o-mini", messages: [{ role: "system", content: "Ты планировщик свиданий. Отвечай по-русски. Используй ТОЛЬКО места из реальные_места. Цены, рейтинги и адреса не выдумывай: пиши «Нет данных»." }, { role: "user", content: JSON.stringify(ctx) }] }) });
     if (!r.ok) throw new HttpErr(502, "ИИ-провайдер вернул ошибку");
