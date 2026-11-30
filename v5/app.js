@@ -47,10 +47,6 @@ $('#weatherSunset').textContent=weatherTime(d.sunset?.[0]);
 $('#weatherCity').textContent=esc(state.pair?.city||'Ваш город');
 $('#weatherWeek').innerHTML=(d.time||[]).map((date,i)=>'<article class="forecast-day"><span class="forecast-date">'+weatherDayLabel(date,i)+'</span><span class="forecast-icon">'+weatherIcon(Number(d.weather_code?.[i]??3),true)+'</span><strong>'+weatherText(Number(d.weather_code?.[i]??3),true)+'</strong><span class="forecast-temp"><b>'+Math.round(d.temperature_2m_max?.[i]??0)+'°</b><i>'+Math.round(d.temperature_2m_min?.[i]??0)+'°</i></span><small>'+(Number(d.precipitation_probability_max?.[i]??0)>0?'Дождь: '+Math.round(d.precipitation_probability_max[i])+'%':'Без дождя')+'</small></article>').join('');
 $('#weatherUpdated').textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
-$('#weatherDesc').textContent=weatherText(code,day);
-$('#temp').textContent=Math.round(c.temperature_2m)+'°';
-$('#wind').textContent='Ветер '+Math.round(c.wind_speed_10m)+' км/ч';
-$('#rain').textContent=weatherText(code,day);
 }
 
 function coords(){return new Promise(resolve=>{if(!navigator.geolocation)return resolve(null);navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>resolve(null),{enableHighAccuracy:false,timeout:7000,maximumAge:600000})})}
