@@ -36,8 +36,31 @@ const pairOf = (u: any): number => { if (!u.pair_id) throw new HttpErr(409, "С�
 const CATS: Record<string, string> = { bowling: '["leisure"="bowling_alley"]', billiards: '["sport"="billiards"]', cinema: '["amenity"="cinema"]', karaoke: '["amenity"="karaoke_box"]', karting: '["sport"="karting"]', pc_club: '["leisure"="internet_cafe"]', spa: '["leisure"="sauna"]', ice_rink: '["leisure"="ice_rink"]', restaurant: '["amenity"="restaurant"]', cafe: '["amenity"="cafe"]', paintball: '["sport"="paintball"]', mini_golf: '["leisure"="miniature_golf"]', water_park: '["leisure"="water_park"]', park: '["leisure"="park"]', tennis: '["sport"="tennis"]', table_tennis: '["sport"="table_tennis"]', pottery: '["craft"="pottery"]', arcade: '["leisure"="amusement_arcade"]' };
 
 async function weather(lat: number, lon: number) {
-  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=7&current=temperature_2m,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max`);
-  if (!r.ok) throw new HttpErr(502, "Open-Meteo недоступен, попробуйте позже"); return (await r.json()) as any;
+  const params = new URLSearchParams({
+    latitude: String(lat), longitude: String(lon), timezone: "auto", forecast_days: "7",
+    current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max"
+  });
+  const r = await fetch("https://api.open-meteo.com/v1/forecast?" + params.toString(), { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new HttpErr(502, "Не удалось получить прогноз погоды, попробуйте позже");
+  return (await r.json()) as any;
+}
+function weatherDescription(code: number): string {
+  if (code === 0) return "ясно";
+  if (code === 1) return "преимущественно ясно";
+  if (code === 2) return "переменная облачность";
+  if (code === 3) return "пасмурно";
+  if (code === 45 || code === 48) return "туман";
+  if (code >= 51 && code <= 57) return "морось";
+  if (code === 61) return "небольшой дождь";
+  if (code === 63) return "дождь";
+  if (code === 65) return "сильный дождь";
+  if (code === 66 || code === 67) return "ледяной дождь";
+  if (code >= 71 && code <= 77) return "снег";
+  if (code >= 80 && code <= 82) return "ливень";
+  if (code === 85 || code === 86) return "снегопад";
+  if (code >= 95) return "гроза";
+  return "облачно";
 }
 async function places(cat: string, lat: number, lon: number) {
   if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
@@ -110,7 +133,9 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
     const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => todayN() + i));
     const restDays = upcoming.filter(x => x.status === "rest").slice(0, 2).map(x => x.day);
-    const [mo, weatherCats] = mood(d.temperature_2m_max[0], d.precipitation_probability_max[0] ?? 0, d.wind_speed_10m_max[0]);
+    const restForecast = restDays.map((day: string) => { const i = d.time.indexOf(day); return i >= 0 ? { day, description: weatherDescription(d.weather_code[i]), max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rainChance: d.precipitation_probability_max[i], rainMm: d.precipitation_sum[i], wind: d.wind_speed_10m_max[i] } : null; }).filter(Boolean);
+    const forecastIndex = restDays.length ? Math.max(0, d.time.indexOf(restDays[0])) : 0;
+    const [mo, weatherCats] = mood(d.temperature_2m_max[forecastIndex], d.precipitation_probability_max[forecastIndex] ?? 0, d.wind_speed_10m_max[forecastIndex]);
     const pref = str(body.mood, 30);
     const cats = pref === "active" ? ["bowling", "karting", "billiards", "arcade"] : pref === "romantic" ? ["restaurant", "cafe", "park", "spa"] : pref === "calm" ? ["cinema", "billiards", "spa", "pottery"] : weatherCats;
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
@@ -118,8 +143,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
     const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
     if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
-    const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
-    const system = "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места.";
+    const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
+    const system = "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: () => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
