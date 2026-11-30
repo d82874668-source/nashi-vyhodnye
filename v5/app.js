@@ -12,7 +12,47 @@ function overlay(html){let o=$('#modal');if(!o){o=document.createElement('div');
 function closeModal(){$('#modal')?.setAttribute('hidden','')}
 function requireTelegram(){if(!state.initData){overlay('<div class="eyebrow">НАШИ ВЫХОДНЫЕ</div><h2>Откройте приложение в Telegram</h2><p>Чтобы календарь и планы сохранялись у вас обоих, войдите через Telegram.</p><a class="primary-btn link-btn" href="https://t.me/KatushaWeekendBot">Открыть бота <span>↗</span></a><button class="quiet-btn" id="closeModal">Закрыть</button>');$('#closeModal').onclick=closeModal;return false}return true}
 function setBusy(el,on){if(!el)return;el.disabled=on;el.classList.toggle('loading',on)}
-function weatherText(c){if(c===0)return'Ясно';if([1,2,3].includes(c))return'Переменная облачность';if([45,48].includes(c))return'Туман';if(c>=51&&c<=67)return'Дождь';if(c>=71&&c<=77)return'Снег';if(c>=80&&c<=82)return'Ливень';if(c>=95)return'Гроза';return'Облачно'}
+function weatherText(c,isDay=true){
+if(c===0)return isDay?'Ясно':'Ясная ночь';
+if(c===1)return isDay?'Преимущественно ясно':'Небольшая облачность';
+if(c===2)return'Переменная облачность';
+if(c===3)return'Пасмурно';
+if(c===45||c===48)return'Туман';
+if(c===51)return'Слабая морось';if(c===53)return'Морось';if(c===55)return'Сильная морось';
+if(c===56||c===57)return'Морось с гололёдом';
+if(c===61)return'Небольшой дождь';if(c===63)return'Дождь';if(c===65)return'Сильный дождь';
+if(c===66||c===67)return'Ледяной дождь';
+if(c===71)return'Небольшой снег';if(c===73)return'Снег';if(c===75)return'Сильный снегопад';if(c===77)return'Снежная крупа';
+if(c===80)return'Кратковременный дождь';if(c===81)return'Ливень';if(c===82)return'Сильный ливень';
+if(c===85)return'Небольшой снегопад';if(c===86)return'Сильный снегопад';
+if(c===95)return'Гроза';if(c===96||c===99)return'Гроза с градом';
+return'Облачно'}
+function weatherIcon(c,isDay=true){if(c===0||c===1)return isDay?'☀':'☾';if(c===2||c===3)return'☁';if(c===45||c===48)return'≋';if(c>=51&&c<=67)return'☂';if(c>=71&&c<=77||c===85||c===86)return'❄';if(c>=80&&c<=82)return'🌧';if(c>=95)return'ϟ';return'☁'}
+function weatherDayLabel(date,index){if(index===0)return'Сегодня';if(index===1)return'Завтра';return parse(date).toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'})}
+function weatherTime(value){return value?String(value).slice(11,16):'—'}
+function renderWeather(w){
+const c=w.current,d=w.daily,code=Number(c.weather_code??3),day=Boolean(c.is_day);
+state.weather=w;
+$('#weatherIcon').textContent=weatherIcon(code,day);
+$('#weatherTemp').textContent=Math.round(c.temperature_2m)+'°';
+$('#weatherCondition').textContent=weatherText(code,day);
+$('#weatherFeels').textContent='Ощущается как '+Math.round(c.apparent_temperature??c.temperature_2m)+'°';
+$('#weatherHumidity').textContent=Math.round(c.relative_humidity_2m??0)+'%';
+$('#weatherWind').textContent=Math.round(c.wind_speed_10m??0)+' км/ч';
+$('#weatherGust').textContent='Порывы до '+Math.round(c.wind_gusts_10m??0)+' км/ч';
+$('#weatherRain').textContent=(Number(c.precipitation??0)).toFixed(1)+' мм';
+$('#weatherRainChance').textContent=(d.precipitation_probability_max?.[0]??0)+'%';
+$('#weatherSunrise').textContent=weatherTime(d.sunrise?.[0]);
+$('#weatherSunset').textContent=weatherTime(d.sunset?.[0]);
+$('#weatherCity').textContent=esc(state.pair?.city||'Ваш город');
+$('#weatherWeek').innerHTML=(d.time||[]).map((date,i)=>'<article class="forecast-day"><span class="forecast-date">'+weatherDayLabel(date,i)+'</span><span class="forecast-icon">'+weatherIcon(Number(d.weather_code?.[i]??3),true)+'</span><strong>'+weatherText(Number(d.weather_code?.[i]??3),true)+'</strong><span class="forecast-temp"><b>'+Math.round(d.temperature_2m_max?.[i]??0)+'°</b><i>'+Math.round(d.temperature_2m_min?.[i]??0)+'°</i></span><small>'+(Number(d.precipitation_probability_max?.[i]??0)>0?'Дождь: '+Math.round(d.precipitation_probability_max[i])+'%':'Без дождя')+'</small></article>').join('');
+$('#weatherUpdated').textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+$('#weatherDesc').textContent=weatherText(code,day);
+$('#temp').textContent=Math.round(c.temperature_2m)+'°';
+$('#wind').textContent='Ветер '+Math.round(c.wind_speed_10m)+' км/ч';
+$('#rain').textContent=weatherText(code,day);
+}
+
 function coords(){return new Promise(resolve=>{if(!navigator.geolocation)return resolve(null);navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>resolve(null),{enableHighAccuracy:false,timeout:7000,maximumAge:600000})})}
 function onboarding(joinCode){overlay('<span class="eyebrow">НАЧНЁМ С ПРОСТОГО</span><h2>Создайте ваше общее пространство</h2><p>Укажите город и дату начала графика 2/2. Затем отправьте приглашение второй половинке.</p><form id="pairForm" class="modal-form"><label>Город<input id="pairCity" required maxlength="80" placeholder="Например, Баку"></label><label>Первый день графика — начало двух рабочих<input id="pairStart" type="date" required value="'+iso(today())+'"></label><button class="primary-btn" type="submit">Создать пространство <span>↗</span></button></form><button class="quiet-btn" id="locateBtn">Определить моё местоположение</button><p class="fine-print">Геолокация нужна, чтобы показывать погоду и реальные места рядом. Можно добавить её позже.</p>');$('#locateBtn').onclick=async()=>{const c=await coords();if(c){state.coords=c;toast('Местоположение определено')}else toast('Не удалось получить геолокацию — разрешите доступ в браузере')};$('#pairForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;setBusy(b,true);try{const c=state.coords||await coords();await api('/pair',{method:'POST',body:JSON.stringify({city:$('#pairCity').value.trim(),start_date:$('#pairStart').value,lat:c?.lat??null,lon:c?.lon??null})});closeModal();await boot()}catch(err){toast(err.message)}finally{setBusy(b,false)}}}
 function renderNext(){if(!state.pair)return;const off=nextOff();$('#nextDayTitle').textContent=off.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});$('#nextDayText').textContent=sameDay(off,today())?'Сегодня у вас выходной. Самое время придумать что-нибудь приятное.':'До совместного выходного можно спокойно подготовить планы.'}
@@ -26,8 +66,9 @@ $('#toggleDay').onclick=async()=>{if(!requireTelegram())return;const cur=typeOf(
 const ideas=[['Боулинг','active','◉','Немного азарта и весёлое соревнование','mid'],['Бильярд','active','◎','Неспешная игра вдвоём','low'],['Караоке','active','♫','Спеть любимые песни','mid'],['Кино','calm','▣','Вечер с хорошим фильмом','low'],['SPA и хамам','relax','≈','Перезагрузиться и отдохнуть','high'],['Ужин с видом','food','⌁','Красивый вечер и новые впечатления','high'],['Кофейня','food','◌','Найти уютное новое место','low'],['Прогулка у моря','outside','⌁','Если погода позволяет','low'],['Картинг','active','↗','Добавить немного адреналина','mid'],['Мастер-класс','calm','✳','Создать что-то вместе','mid'],['Настольный теннис','active','⊕','Игра на двоих','low'],['Парк и пикник','outside','⌖','Провести время на свежем воздухе','low']];
 function renderIdeas(){const list=ideas.filter(x=>state.category==='all'||x[1]===state.category);$('#ideas').innerHTML=list.map(x=>'<article class="idea"><div class="symbol">'+x[2]+'</div><div><strong>'+x[0]+'</strong><small>'+x[3]+'</small></div></article>').join('')}
 $('#categories').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;state.category=b.dataset.cat;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('active',x===b));renderIdeas()};
-async function loadWeather(){try{const w=await api('/weather');const c=w.current,d=w.daily;state.weather={temp:Math.round(c.temperature_2m),rain:c.precipitation,wind:Math.round(c.wind_speed_10m),code:null,forecast:d};$('#temp').textContent=state.weather.temp+'°';$('#weatherDesc').textContent=state.weather.rain>0?'Осадки сейчас':(d.precipitation_probability_max?.[0]??0)>=50?'Вероятны осадки':'Без осадков';$('#wind').textContent='Ветер '+state.weather.wind+' км/ч';$('#rain').textContent='Осадки '+state.weather.rain+' мм';$('#weatherCity').textContent=esc(state.pair?.city||'ВАШ ГОРОД')}catch(e){$('#weatherDesc').textContent='Добавьте местоположение в профиле';$('#weatherCity').textContent=esc(state.pair?.city||'ВАШ ГОРОД')}}
+async function loadWeather(){const btn=$('#refreshWeather');if(btn)btn.classList.add('spinning');try{const w=await api('/weather');renderWeather(w)}catch(e){$('#weatherCondition').textContent='Не удалось загрузить прогноз';$('#weatherDesc').textContent='Проверьте местоположение и попробуйте ещё раз';$('#weatherUpdated').textContent='Погода временно недоступна'}finally{if(btn)btn.classList.remove('spinning')}}
 $('#refreshWeather').onclick=()=>loadWeather();
+let weatherRefreshTimer=null;document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.pair)loadWeather()});if(!weatherRefreshTimer)weatherRefreshTimer=setInterval(()=>{if(!document.hidden&&state.pair)loadWeather()},30*60*1000);
 async function makePlan(){if(!requireTelegram())return;const btn=$('#makePlan');setBusy(btn,true);$('#planResult').hidden=false;$('#planResult').textContent='Подбираем идеи с учётом погоды и мест рядом…';try{const result=await api('/ai',{method:'POST',body:JSON.stringify({mode:'weekend',budget:$('#budget').value,mood:$('#mood').value})});const places=(result.places||[]).slice(0,6);$('#planResult').innerHTML='<b>Идеи для вас двоих</b><p>'+esc(result.text||'')+'</p>'+(places.length?'<div class="suggested-places">'+places.map(p=>'<a target="_blank" rel="noopener" href="'+esc(p.map)+'"><strong>'+esc(p.name)+'</strong><small>'+esc(p.address)+' · '+esc(p.category)+'</small></a>').join('')+'</div>':'<small>Пока не нашли подходящие места рядом. Попробуйте позже.</small>')+'<button class="outline-btn" id="saveSuggestion">Добавить план в календарь</button>';$('#saveSuggestion').onclick=()=>openPlanForm(places[0]?.name||'Совместный выходной',iso(nextOff()))}catch(e){$('#planResult').textContent=e.message}finally{setBusy(btn,false)}}
 $('#makePlan').onclick=makePlan;
 function openPlanForm(title='',day=iso(nextOff())){if(!requireTelegram())return;overlay('<span class="eyebrow">ОБЩИЕ ПЛАНЫ</span><h2>Предложить идею</h2><form id="newPlanForm" class="modal-form"><label>Что хотите сделать<input id="newPlanTitle" required maxlength="120" value="'+esc(title)+'" placeholder="Например, вечер в кино"></label><label>Когда<input id="newPlanDay" type="date" required value="'+day+'"></label><label>Детали<textarea id="newPlanNote" maxlength="1000" rows="3" placeholder="Время, пожелания, детали…"></textarea></label><button class="primary-btn" type="submit">Отправить предложение <span>↗</span></button></form>');$('#newPlanForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;setBusy(b,true);try{await api('/plans',{method:'POST',body:JSON.stringify({title:$('#newPlanTitle').value,day:$('#newPlanDay').value,note:$('#newPlanNote').value})});closeModal();await loadPlans();toast('Предложение появилось у вас обоих')}catch(err){toast(err.message)}finally{setBusy(b,false)}}}
