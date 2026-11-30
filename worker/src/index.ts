@@ -41,11 +41,19 @@ async function weather(lat: number, lon: number) {
 }
 async function places(cat: string, lat: number, lon: number) {
   if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
-  const q = `[out:json][timeout:25];nwr${CATS[cat]}(around:7000,${lat},${lon});out center 30;`;
-  const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: new URLSearchParams({ data: q }) });
-  if (!r.ok) throw new HttpErr(502, "Overpass API недоступен, попробуйте позже");
-  return ((await r.json()) as any).elements.flatMap((e: any) => {
-    const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon; if (!t.name || la == null) return [];
+  const q = `[out:json][timeout:20];nwr${CATS[cat]}(around:15000,${lat},${lon});out center 50;`;
+  const endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+  let elements: any[] = [];
+  for (const endpoint of endpoints) {
+    try {
+      const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" }, body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(12000) });
+      if (!r.ok) continue;
+      const data = await r.json() as any;
+      if (Array.isArray(data.elements)) { elements = data.elements; if (elements.length) break; }
+    } catch { /* try next public Overpass instance */ }
+  }
+  return elements.flatMap((e: any) => {
+    const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon; if (!t.name || la == null || lo == null) return [];
     return [{ name: t.name, address: [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") || "Нет данных", lat: la, lon: lo, category: cat, hours: t.opening_hours || "Нет данных", map: `https://www.openstreetmap.org/${e.type}/${e.id}` }];
   });
 }
@@ -103,9 +111,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const pref = str(body.mood, 30);
     const cats = pref === "active" ? ["bowling", "karting", "billiards", "arcade"] : pref === "romantic" ? ["restaurant", "cafe", "park", "spa"] : pref === "calm" ? ["cinema", "billiards", "spa", "pottery"] : weatherCats;
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
-    let found: any[] = []; for (const cat of cats.slice(0, 3)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
+    let found: any[] = []; for (const cat of cats.slice(0, 4)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
-    if (!env.OPENAI_API_KEY) return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. Подходящие категории: ${cats.join(", ")}. Задайте OPENAI_API_KEY для развёрнутого плана.` });
+    if (!env.OPENAI_API_KEY) {
+      const plan = mo === "ветер" || mo === "дождь" ? "Из-за погоды лучше выбрать место в помещении: кафе или ресторан, затем кино, боулинг или SPA." : "Можно начать с прогулки в парке, а затем зайти в кафе или ресторан.";
+      const availability = found.length ? `Нашёл мест: ${found.length}. Выберите подходящее из списка.` : "Каталог мест временно не ответил. Попробуйте обновить подборку чуть позже.";
+      return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. ${plan} ${availability}` });
+    }
     const ctx = { режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
     const r = await fetch((env.OPENAI_BASE_URL || "https://api.openai.com/v1") + "/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4o-mini", messages: [{ role: "system", content: "Ты планировщик свиданий. Отвечай по-русски. Используй ТОЛЬКО места из реальные_места. Цены, рейтинги и адреса не выдумывай: пиши «Нет данных»." }, { role: "user", content: JSON.stringify(ctx) }] }) });
