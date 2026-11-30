@@ -107,28 +107,33 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "POST" && path === "/ai") {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
     const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
+    const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
+    const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => todayN() + i));
+    const restDays = upcoming.filter(x => x.status === "rest").slice(0, 2).map(x => x.day);
     const [mo, weatherCats] = mood(d.temperature_2m_max[0], d.precipitation_probability_max[0] ?? 0, d.wind_speed_10m_max[0]);
     const pref = str(body.mood, 30);
     const cats = pref === "active" ? ["bowling", "karting", "billiards", "arcade"] : pref === "romantic" ? ["restaurant", "cafe", "park", "spa"] : pref === "calm" ? ["cinema", "billiards", "spa", "pottery"] : weatherCats;
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, 4)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
-    const ctx = { режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
-    const system = "Ты планировщик свиданий. Отвечай по-русски, кратко и конкретно. Используй ТОЛЬКО места из реальные_места. Не выдумывай заведения, цены, рейтинги, адреса и часы. Учитывай погоду, настроение, бюджет и уже посещённые места. Предложи последовательный план для двоих.";
+    const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
+    if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
+    const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: Object.fromEntries(Object.entries(d).map(([k, v]: any) => [k, v.slice(0, 3)])), реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
+    const system = "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: () => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
-      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.7 }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.2 }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("OpenRouter HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("OpenRouter returned empty response"); return t;
     }});
     if (env.GROQ_API_KEY) providers.push({ name: "groq", run: async () => {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.7 }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.2 }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("Groq HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("Groq returned empty response"); return t;
     }});
     if (env.GOOGLE_OAUTH_TOKEN) providers.push({ name: "google", run: async () => {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7 } }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("Google Gemini HTTP " + r.status);
       const j: any = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join(""); if (!t) throw new Error("Google Gemini returned empty response"); return t;
     }});
@@ -136,10 +141,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       try { const text = await provider.run(); return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text }); }
       catch (e) { console.warn("AI provider failed:", provider.name, e); }
     }
-    const plan = mo === "ветер" || mo === "дождь" ? "Из-за погоды лучше выбрать место в помещении: кафе или ресторан, затем кино, боулинг или SPA." : "Можно начать с прогулки в парке, а затем зайти в кафе или ресторан.";
-    const availability = found.length ? `Нашёл мест: ${found.length}. Выберите подходящее из списка.` : "Каталог мест временно не ответил. Попробуйте обновить подборку чуть позже.";
-    const reason = providers.length ? "Сейчас ИИ-сервисы недоступны, поэтому подготовил запасной вариант." : "ИИ-провайдеры пока не настроены, поэтому подготовил базовый вариант.";
-    return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: `Погода: ${mo}. ${reason} ${plan} ${availability}` });
+    return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
   }
   if (m === "GET" && path === "/plans") {
     const rows: any[] = (await db.prepare("SELECT * FROM plans WHERE pair_id=? ORDER BY day").bind(pairOf(u)).all()).results;
