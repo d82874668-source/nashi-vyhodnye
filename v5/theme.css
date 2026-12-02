@@ -553,3 +553,9 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 
 /* AI planner: transparent schedule and forecast context */
 .plan-weather-note{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.5}
+
+/* Quick action to turn a free period into a shared trip plan */
+.free-window-card{display:grid;gap:6px;padding:7px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.free-window-card .free-window{border:0;padding:5px 4px;background:transparent}
+.free-window-plan{justify-self:start;margin:0 4px 3px;padding:7px 10px;border:1px solid var(--accent);border-radius:9px;background:transparent;color:var(--accent);font:700 10px Manrope,sans-serif;cursor:pointer}
+.free-window-plan:active{transform:scale(.98)}
