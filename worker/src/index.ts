@@ -740,13 +740,17 @@ function extractGroupTask(text: string): {title:string; dueAt:number}|null {
     if(wd){const delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
   }
   if(!matched)return null;
+  const timeMatch=raw.match(/\b(?:в|к)\s*(\d{1,2})(?::(\d{2}))\b/i);
+  const hour=timeMatch?Number(timeMatch[1]):/\bвечером\b/i.test(raw)?18:/\bднём|днем|после обеда\b/i.test(raw)?14:10;
+  const minute=timeMatch?Number(timeMatch[2]):0;
+  if(hour>23||minute>59)return null;
   const title=raw.replace(/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b[:,]?/ig,"")
-    .replace(/\b(сегодня|завтра|послезавтра|в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/ig,"")
-    .replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
+    .replace(/\b(сегодня|завтра|послезавтра|утром|днём|днем|вечером|после обеда|в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/ig,"")
+    .replace(/\b(?:в|к)\s*\d{1,2}:\d{2}\b/ig,"").replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
   if(title.length<4)return null;
-  let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);
+  let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),hour-4,minute,0)/1000);
   if(dueAt<=Math.floor(Date.now()/1000)){
-    if(wd && target.getTime()===Date.UTC(get("year"),get("month")-1,get("day"))){target.setUTCDate(target.getUTCDate()+7);dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);}
+    if(wd && target.getTime()===Date.UTC(get("year"),get("month")-1,get("day"))){target.setUTCDate(target.getUTCDate()+7);dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),hour-4,minute,0)/1000);}
     else return null;
   }
   return {title:title.charAt(0).toLocaleUpperCase("ru")+title.slice(1),dueAt};
@@ -838,7 +842,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const automaticTask = extractGroupTask(text);
   if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
-    await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Могу подсказать идеи, посмотреть общие планы, календарь, важные даты и напоминания. Пока ничего не меняю без вашего участия.");
+    await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Подскажу идеи, посмотрю общие планы, календарь и погоду. Если напишете понятную задачу с датой — сохраню её в общие заметки и напомню в этом чате. Остальные изменения делаю только по вашей просьбе.");
     return true;
   }
   const clean = text.split("@"+String(env.BOT_USERNAME || "")).join("").trim().slice(0,1500);
