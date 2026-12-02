@@ -250,7 +250,7 @@ function wishesHtml(){
  <div class="acts"><button class="btn sm" data-a="done" data-id="${w.id}">${ic(w.done?"undo":"check",18)}${w.done?"Вернуть в мечты":"Мечта исполнена"}</button><button class="link" data-a="edit" data-col="wishes" data-id="${w.id}">${ic("edit",16)}Изменить</button><button class="link" data-a="delW" data-id="${w.id}">${ic("trash",16)}Удалить</button></div>
  <div class="h4">${ic("msg",18)}Комментарии</div>
  ${cm.map(c=>`<div class="cm"><b>${esc(c.a)}</b><small>${new Date(c.ts).toLocaleDateString("ru-RU")}</small><div>${esc(c.t)}</div></div>`).join("")}
- <div class="row" style="margin-top:8px"><input id="nc_${w.id}" placeholder="Написать комментарий…" maxlength="300"><button class="btn sm" data-a="addCm" data-id="${w.id}">${ic("send",18)}</button></div></div></div>`}).join("")}
+ <div class="row" style="margin-top:8px"><input id="nc_${w.id}" placeholder="Написать комментарий…" maxlength="300"><button class="btn sm" data-a="addCm" data-id="${w.id}">${ic("send",18)}</button></div></div></div>`}).join("")+`<div id="wishSearchEmpty" class="empty" hidden>${ic("search",36)}По вашему запросу ничего не найдено</div>`}
 function memHtml(){
  const L=[...S.memories].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  if(!L.length)return `<div class="empty">${ic("camera",44)}Здесь будут ваши тёплые моменты.<br>Нажмите «+», чтобы сохранить первый</div>`;
