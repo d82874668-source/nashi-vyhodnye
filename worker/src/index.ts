@@ -1523,9 +1523,9 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Подскажу идеи, посмотрю общие планы, календарь и погоду. Если напишете понятную задачу с датой — сохраню её в общие заметки и напомню в этом чате. Остальные изменения делаю только по вашей просьбе.");
     return true;
   }
-  const botUsername = String(env.BOT_USERNAME || "").replace(/^@/, "");
+  const botUsername = String(env.BOT_USERNAME || "").replace(/^@/, "").replace(/[^a-z0-9_]/gi, "");
   const clean = (botUsername
-    ? text.replace(new RegExp("@"+botUsername.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const clean = text.split("@"+String(env.BOT_USERNAME || "")).join("").trim().slice(0,1500);"), "gi"), "")
+    ? text.replace(new RegExp("@"+botUsername, "gi"), "")
     : text).trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
   const author = String(msg.from.first_name||"").slice(0,80);
