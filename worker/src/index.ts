@@ -1652,11 +1652,13 @@ function isProactiveGroupConversation(text: string): boolean {
 function isContextualGroupFollowup(text: string, history: any[]): boolean {
   const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
   if (!value || value.length > 180) return false;
-  const shortFollowup = /^(?:а\s+)?(?:давай(?:те)?|го|другое|другой вариант|еще|ещё|еще варианты|ещё варианты|не то|не подходит|подешевле|поближе|подальше|попозже|пораньше|согласен|согласна|я за|мы за|можно|а если|а туда|а там|а сколько|а где|а как|а что насчет|а что насчёт|тогда|ок|окей|хорошо|да|нет)[.!?,\s]*$/i.test(value);
+  // Short replies often refer to a recommendation or constraint several messages back.
+  // Treat them as follow-ups only while the recent conversation is clearly about shared leisure.
+  const shortFollowup = /^(?:(?:а\s+)?(?:давай(?:те)?|го|другое|другой вариант|еще|ещё|еще варианты|ещё варианты|не то|не подходит|подешевле|поближе|подальше|попозже|пораньше|согласен|согласна|я за|мы за|можно|а если|а туда|а там|а сколько|а где|а как|а что насчет|а что насчёт|тогда|ок|окей|хорошо|да|нет)|(?:первый|второй|третий|последний)\s+(?:вариант|место|пункт)|вариант\s*(?:№\s*)?[1-5]|(?:без машины|на машине|пешком|на такси|на автобусе|в помещении|на улице|с собакой|с детьми|для двоих|подробнее|расскажи подробнее|давай туда|берем этот|берём этот))[.!?,\s]*$/i.test(value);
   if (!shortFollowup) return false;
-  return history.slice(-12).some((entry: any) => {
+  return history.slice(-10).some((entry: any) => {
     const content = String(entry.content || "").toLocaleLowerCase("ru").replace(/ё/g, "е");
-    return /\b(?:выходн|досуг|куда сходить|куда поехать|погуля|развлеч|кино|фильм|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|концерт|свидани|места рядом|идея отдыха|вариант отдыха)\b/i.test(content);
+    return /\b(?:выходн|досуг|куда сходить|куда поехать|погуля|развлеч|кино|фильм|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|концерт|свидани|места рядом|идея отдыха|вариант отдыха|куда-нибудь выбраться|отдохнуть вдвоем|отдохнуть вдвоем)\b/i.test(content);
   });
 }
 
