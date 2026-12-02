@@ -1,4 +1,4 @@
-import { extractGroupTask } from "./task-parser";
+import { extractGroupTask, isTaskIntent } from "./task-parser";
 import { v5Files } from "./v5-assets";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
@@ -806,7 +806,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   if(pair.lat!=null && pair.lon!=null){try{forecastRaw=await weather(Number(pair.lat),Number(pair.lon));forecast=(forecastRaw.daily?.time||[]).slice(0,7).map((day:string,i:number)=>({day,weather:weatherDescription(Number(forecastRaw.daily.weather_code[i])),min:forecastRaw.daily.temperature_2m_min[i],max:forecastRaw.daily.temperature_2m_max[i],rain_probability:forecastRaw.daily.precipitation_probability_max[i]}));}catch{forecast=null;}}
   const nearbyPlaces: any[] = [];
   let placeSearchRadius = 0;
-  if(pair.lat!=null && pair.lon!=null){
+  const asksForPlaces = /куда\s+(?:сходить|поехать)|что\s+посетить|посоветуй.{0,30}(?:мест|кафе|ресторан)|места?\s+(?:рядом|поблизости)|кафе|ресторан|кино|прогулк|свидани|чем\s+заняться|план\s+на\s+выходн|идеи?.{0,20}выходн/i.test(question);
+  if(asksForPlaces && pair.lat!=null && pair.lon!=null){
     try {
       const cfgPlaces = await readAdminConfig(db);
       const nextFreeDay = freeDays.find((day:any)=>forecastRaw?.daily?.time?.includes(day.day));
@@ -860,6 +861,9 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Ты — Катюша, дружелюбный AI-помощник пары в Telegram-чате проекта «Наши выходные».",
     "Отвечай по-русски, тепло, естественно, с лёгким юмором и без навязчивой романтики. Не изображай реального человека.",
     "Ты общаешься с парой. Учитывай имя автора текущего сообщения и общий контекст, но не приписывай одному партнёру слова другого.",
+    "Сначала определи намерение сообщения. Отвечай на прямой вопрос прямо и по существу. Не превращай упоминание дела, человека или проблемы в предложение кафе, кино, зоопарка или прогулки. Рекомендации досуга давай только когда пользователь явно спрашивает, куда сходить, что посетить или чем заняться.",
+    "Если пользователь спрашивает о задаче, напоминании или о том, что осталось сделать, сначала проверь open_reminders и недавнюю переписку. Если задача найдена — назови её и точный срок; не предлагай места. Если совпадения нет — честно скажи, что не видишь такой задачи, и уточни детали.",
+    "Если пользователь формулирует действие как задачу без даты (например, «нужно решить вопрос с Рокси»), не переходи к рекомендациям досуга: попроси указать день и время для напоминания.",
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
     "Ты можешь советовать и помогать планировать. Если спрашивают, куда сходить или чем заняться в выходные, сначала сверяйся с free_days_for_outings: это реальные свободные дни по циклу 2/2 и без уже добавленных планов. Не предлагай длительные дневные поездки на work_days; если свободных дней нет, предложи короткий вечерний вариант или уточни удобное время. Учитывай days_with_existing_plans и не дублируй занятые даты.",
     "Подбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь — помещения, при хорошей погоде — прогулки и открытые места. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Если в данных нет проверенных конкретных мест, предлагай типы занятий, а не вымышленные названия.",
@@ -955,6 +959,13 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await tgChatSend(env,msg.chat.id,answer,msg.message_id);
     return true;
   }
+  if (isTaskIntent(clean)) {
+    const answer = "Поняла, это задача. На какой день и время поставить напоминание?";
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)).run();
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer).run();
+    await tgChatSend(env,msg.chat.id,answer,msg.message_id);
+    return true;
+  }
   // Prevent duplicate AI replies when Telegram retries delivery of the same update.
   const messageId=Number(msg.message_id||0);
   const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
@@ -994,8 +1005,17 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     try { await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(Number(user.pair_id), task.title, task.dueAt, Number(msg.from.id)).run(); }
     catch (error) { await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run(); throw error; }
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(task.dueAt * 1000));
-    const answer = "Добавила в общие заметки: «" + task.title + "». Напоминание придёт вам обоим в личные сообщения: " + when + ".";
+    const answer = "Добавила задачу: «" + task.title + "». Напоминание придёт вам обоим: " + when + ".";
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)).run();
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer).run();
     await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
+    return true;
+  }
+  if (isTaskIntent(question)) {
+    const answer = "Поняла, это задача. На какой день и время поставить напоминание?";
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)).run();
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer).run();
+    await tgSend(env, Number(msg.chat.id), answer);
     return true;
   }
   try {
