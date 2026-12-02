@@ -142,6 +142,7 @@ function renderCalendar(){
   b.type='button';b.className='day '+(t==='rest'?'offday':t==='work'?'workday':t==='vacation'?'vacationday':'customday')+(dayPlans.length?' has-plan':'')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');
   b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+', '+(t==='rest'?'выходной':t==='work'?'рабочая смена':t==='vacation'?'отпуск':'изменён')+(dayPlans.length?', планов: '+dayPlans.length:''));
   b.setAttribute('aria-pressed',String(sameDay(d,state.selected)));
+  b.tabIndex=sameDay(d,state.selected)?0:-1;b.dataset.calendarDay=day;
   b.innerHTML='<span class="day-number">'+n+'</span><small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';
   b.onclick=()=>{state.selected=d;renderCalendar()};wrap.append(b)
  }
@@ -156,6 +157,7 @@ function renderCalendar(){
  renderFreeWindows();
 }
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
+$('#calendarDays').addEventListener('keydown',async e=>{const dayButton=e.target.closest('[data-calendar-day]');if(!dayButton)return;const key=e.key;if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(key))return;e.preventDefault();const current=parse(dayButton.dataset.calendarDay),next=new Date(current);if(key==='ArrowLeft')next.setDate(next.getDate()-1);else if(key==='ArrowRight')next.setDate(next.getDate()+1);else if(key==='ArrowUp')next.setDate(next.getDate()-7);else if(key==='ArrowDown')next.setDate(next.getDate()+7);else if(key==='Home')next.setDate(next.getDate()-((next.getDay()+6)%7));else if(key==='End')next.setDate(next.getDate()+(6-(next.getDay()+6)%7));else{const wanted=next.getDate();next.setDate(1);next.setMonth(next.getMonth()+(key==='PageUp'?-1:1));next.setDate(Math.min(wanted,new Date(next.getFullYear(),next.getMonth()+1,0).getDate()))}state.selected=next;state.month=new Date(next.getFullYear(),next.getMonth(),1);try{await loadCalendar()}catch(err){toast(err.message)}renderCalendar();$('#calendarDays [data-calendar-day="'+iso(next)+'"]')?.focus()});
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
 $('#multiMonth').addEventListener('click',async e=>{const b=e.target.closest('[data-overview-day]');if(!b)return;const d=parse(b.dataset.overviewDay);state.month=new Date(d.getFullYear(),d.getMonth(),1);state.selected=d;try{await loadCalendar();renderCalendar()}catch(err){toast(err.message)}});
 $('#freeWindows').addEventListener('click',async e=>{
