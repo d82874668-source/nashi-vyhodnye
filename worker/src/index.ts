@@ -785,6 +785,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   let forecast: any = null, forecastRaw: any = null;
   if(pair.lat!=null && pair.lon!=null){try{forecastRaw=await weather(Number(pair.lat),Number(pair.lon));forecast=(forecastRaw.daily?.time||[]).slice(0,7).map((day:string,i:number)=>({day,weather:weatherDescription(Number(forecastRaw.daily.weather_code[i])),min:forecastRaw.daily.temperature_2m_min[i],max:forecastRaw.daily.temperature_2m_max[i],rain_probability:forecastRaw.daily.precipitation_probability_max[i]}));}catch{forecast=null;}}
   const nearbyPlaces: any[] = [];
+  let placeSearchRadius = 0;
   if(pair.lat!=null && pair.lon!=null){
     try {
       const cfgPlaces = await readAdminConfig(db);
@@ -797,6 +798,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
       const preferredCats = cfgPlaces.criteria.categories[preference] || cfgPlaces.criteria.categories.default;
       const categories = [...new Set([...weatherCats,...preferredCats])].filter((cat:string)=>!!CATS[cat]).slice(0,3);
       const radius = Math.max(1000,Math.min(50000,Number(cfgPlaces.criteria.radius)||15000));
+      placeSearchRadius = radius;
       const discovered = await Promise.all(categories.map(async(cat:string)=>{
         try{return await places(cat,Number(pair.lat),Number(pair.lon),radius,12);}catch{return [];}
       }));
@@ -829,7 +831,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     days_with_existing_plans: plannedDays,
     weather_forecast: forecast,
     nearby_real_places: nearbyPlaces,
-    place_search_radius_m: pair.lat!=null && pair.lon!=null ? 25000 : null,
+    place_search_radius_m: placeSearchRadius || null,
     upcoming_plans: plans.results, open_reminders: notes.results.map((x:any)=>({...x,due_at:new Date(Number(x.due_at)*1000).toISOString()})),
     important_dates: dates.results, shared_memories: memories.results
   };
