@@ -761,7 +761,7 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .relationship-cover-actions{position:relative;z-index:1;display:grid;gap:8px;min-width:165px}
 .relationship-cover-actions button{white-space:nowrap}
 .story-book-content{max-height:min(66vh,680px);overflow:auto;padding-right:4px}
-.story-book-cover{position:relative;overflow:hidden;padding:22px;margin-bottom:22px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(135deg,var(--surface),var(--surface-2));}
+.story-book-cover{position:relative;overflow:hidden;padding:22px;margin-bottom:22px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(135deg,var(--surface),var(--paper));}
 .story-book-cover>h2{position:relative;z-index:1;margin:7px 0 3px;font:800 30px Manrope,sans-serif;letter-spacing:-.04em}
 .story-book-date{position:relative;z-index:1;margin:0 0 17px;color:var(--muted);font-size:12px}
 .story-book-summary{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:8px}
