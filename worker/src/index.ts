@@ -572,26 +572,48 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     await db.prepare("CREATE TABLE IF NOT EXISTS wishmap_items (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', category TEXT DEFAULT '', target_date TEXT, image_url TEXT DEFAULT '', progress INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL DEFAULT 0, claimed INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_wishmap_pair_kind ON wishmap_items(pair_id,kind,created_at)").run();
     const pid = pairOf(u);
-    if (m === "GET" && path === "/wishmap") return json((await db.prepare("SELECT * FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC").bind(pid).all()).results.map((row: any) => ({...row, item: (() => { try { return JSON.parse(row.description || "{}"); } catch { return {}; } })()})));
+    const parseWishItem = (row: any) => { try { const value=JSON.parse(row.description || "{}"); return value && typeof value==="object" ? value : {}; } catch { return {}; } };
+    const shapeWishRow = (row: any) => { const item=parseWishItem(row); return {...row,description:String(item.description ?? item.note ?? ""),item}; };
+    if (m === "GET" && path === "/wishmap") return json((await db.prepare("SELECT * FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC").bind(pid).all()).results.map(shapeWishRow));
     if (m === "POST" && path === "/wishmap") {
       const kind = str(body.kind, 20, true);
-      if (!["wish","memory","place","gift"].includes(kind)) throw new HttpErr(400, "Неизвестный тип записи");
-      const item = body.item && typeof body.item === "object" ? body.item : {};
-      const title = str(item.title || item.text, 120, true);
+      if (!["wish","memory","place","task","reward","gift"].includes(kind)) throw new HttpErr(400, "Неизвестный тип записи");
+      const source = body.item && typeof body.item === "object" ? body.item : body;
+      const item = {...source};
+      item.title = str(item.title || item.text, 120, true);
+      item.description = str(item.description ?? item.note, 1000);
+      item.category = str(item.category, 60);
+      item.target_date = isDay(item.target_date) ? item.target_date : null;
+      item.image_url = str(item.image_url, 2000);
+      item.progress = Math.max(0,Math.min(100,Math.round(Number(item.progress)||0)));
+      item.completed = !!item.completed;
+      item.cost = Math.max(0,Math.min(1000000,Math.round(Number(item.cost)||0)));
+      item.claimed = !!item.claimed;
       const payload = JSON.stringify(item);
       if (payload.length > 180000) throw new HttpErr(413, "Запись слишком большая. Уменьшите размер фотографии.");
-      const r = await db.prepare("INSERT INTO wishmap_items(pair_id,kind,title,description,created_by) VALUES(?,?,?,?,?)").bind(pid,kind,title,payload,u.tg_id).run();
+      const r = await db.prepare("INSERT INTO wishmap_items(pair_id,kind,title,description,category,target_date,image_url,progress,completed,cost,claimed,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(pid,kind,item.title,payload,item.category,item.target_date,item.image_url,item.progress,item.completed?1:0,item.cost,item.claimed?1:0,u.tg_id).run();
       return json({ok:true,id:r.meta.last_row_id});
     }
-    if (m === "PUT" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
-      const id = Number(g[1]), item = body.item && typeof body.item === "object" ? body.item : {};
-      if (!(await db.prepare("SELECT 1 x FROM wishmap_items WHERE id=? AND pair_id=?").bind(id,pid).first())) throw new HttpErr(404,"Запись не найдена");
-      const title = str(item.title || item.text, 120, true), payload = JSON.stringify(item);
-      if (payload.length > 180000) throw new HttpErr(413, "Запись слишком большая. Уменьшите размер фотографии.");
-      await db.prepare("UPDATE wishmap_items SET title=?,description=? WHERE id=? AND pair_id=?").bind(title,payload,id,pid).run();
+    if (m === "PUT" && (g = path.match(/^\\/wishmap\\/(\\d+)$/))) {
+      const id = Number(g[1]), row: any = await db.prepare("SELECT * FROM wishmap_items WHERE id=? AND pair_id=?").bind(id,pid).first();
+      if (!row) throw new HttpErr(404,"Запись не найдена");
+      const current=parseWishItem(row), patch=body.item && typeof body.item === "object" ? body.item : body;
+      const item={...current,...patch};
+      item.title=str(item.title || item.text || row.title,120,true);
+      item.description=str(item.description ?? item.note,1000);
+      item.category=str(item.category ?? row.category,60);
+      item.target_date=isDay(item.target_date)?item.target_date:null;
+      item.image_url=str(item.image_url ?? row.image_url,2000);
+      item.progress=Math.max(0,Math.min(100,Math.round(Number(item.progress ?? row.progress)||0)));
+      item.completed=!!(item.completed ?? row.completed);
+      item.cost=Math.max(0,Math.min(1000000,Math.round(Number(item.cost ?? row.cost)||0)));
+      item.claimed=!!(item.claimed ?? row.claimed);
+      const payload=JSON.stringify(item);
+      if(payload.length>180000)throw new HttpErr(413,"Запись слишком большая. Уменьшите размер фотографии.");
+      await db.prepare("UPDATE wishmap_items SET title=?,description=?,category=?,target_date=?,image_url=?,progress=?,completed=?,cost=?,claimed=? WHERE id=? AND pair_id=?").bind(item.title,payload,item.category,item.target_date,item.image_url,item.progress,item.completed?1:0,item.cost,item.claimed?1:0,id,pid).run();
       return json({ok:true});
     }
-    if (m === "DELETE" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
+    if (m === "DELETE" && (g = path.match(/^\\/wishmap\\/(\\d+)$/))) {
       await db.prepare("DELETE FROM wishmap_items WHERE id=? AND pair_id=?").bind(Number(g[1]),pid).run();
       return json({ok:true});
     }
