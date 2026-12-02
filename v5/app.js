@@ -124,6 +124,8 @@ function renderMultiMonth(){
    const d=new Date(year,m,n),status=typeOf(d),b=document.createElement('button');b.type='button';
    b.className='mini-day '+(status==='rest'?'offday':status==='work'?'workday':status==='vacation'?'vacationday':'customday')+(sameDay(d,today())?' today':'')+(sameDay(d,state.selected)?' selected':'');
    b.textContent=n;b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+' — '+(status==='rest'?'выходной':status==='work'?'смена':status==='vacation'?'отпуск':'по графику'));
+   b.setAttribute('aria-pressed',String(sameDay(d,state.selected)));
+   if(sameDay(d,today()))b.setAttribute('aria-current','date');
    b.dataset.overviewDay=iso(d);grid.append(b);
   }
   card.append(grid);host.append(card);
