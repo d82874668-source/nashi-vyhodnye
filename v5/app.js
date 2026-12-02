@@ -311,7 +311,10 @@ function renderAchievements(){
  if($('#achievementPlans'))$('#achievementPlans').textContent=confirmed;
  if($('#achievementReady'))$('#achievementReady').textContent=ready;
  if($('#achievementWishes'))$('#achievementWishes').textContent=wishes;
- const reviews=state.placeReviews||[],highlight=$('#memoryHighlight');
+ const reviews=state.placeReviews||[];
+ if($('#achievementPlaces'))$('#achievementPlaces').textContent=reviews.length;
+ if($('#achievementDates'))$('#achievementDates').textContent=(state.importantDates||[]).length;
+ const highlight=$('#memoryHighlight');
  if(highlight){
   const best=[...reviews].filter(x=>Number.isFinite(Number(x.rating))).sort((a,b)=>Number(b.rating)-Number(a.rating))[0];
   highlight.hidden=!best;
