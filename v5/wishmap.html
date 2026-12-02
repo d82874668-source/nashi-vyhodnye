@@ -306,7 +306,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.a==="prog"){const v=t.value,b=$("#pv_"+t.dataset.id);b.textContent=v+"%";const bar=t.closest(".wish").querySelector(".bar i");if(bar)bar.style.width=v+"%"}});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="f_img")return pickImg(t);if(t.dataset&&t.dataset.a==="prog"){const w=S.wishes.find(x=>x.id===t.dataset.id);if(w){const v=+t.value,o={...w,prog:v,done:v===100};if(v===100){hearts();if(!w.rew){o.rew=1;earn(50)}}open[w.id]=true;save("wishes",o)}}});
-(async()=>{try{if(!window.Telegram?.WebApp?.initData){toast("Откройте карту через Telegram");return}await sub()}catch(e){toast("Не удалось загрузить карту: "+e.message)}})();
+(async()=>{try{if(!(new URLSearchParams(location.search).get("tgInitData")||window.Telegram?.WebApp?.initData)){toast("Откройте карту через Telegram");return}await sub()}catch(e){toast("Не удалось загрузить карту: "+e.message)}})();
 render();
 
 </script><script>
