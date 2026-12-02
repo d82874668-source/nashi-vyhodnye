@@ -333,17 +333,32 @@ function renderChecklist(){
  const host=$('#checklistList');if(!host)return;const items=[...(state.checklist||[])].sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)),done=items.filter(x=>x.completed).length,total=items.length;
  host.innerHTML=total?'<div class="checklist-progress"><span>'+done+' из '+total+' готово</span><div role="progressbar" aria-label="Готовность списка сборов" aria-valuemin="0" aria-valuemax="'+total+'" aria-valuenow="'+done+'"><i style="width:'+(done/total*100)+'%"></i></div></div>'+items.map(x=>'<div class="checklist-item '+(x.completed?'done':'')+'"><label><input type="checkbox" data-checklist-toggle="'+x.id+'" aria-label="'+esc((x.completed?'Снять отметку: ':'Отметить как готовое: ')+x.title)+'" '+(x.completed?'checked':'')+'><span>'+esc(x.title)+'</span></label><button type="button" class="quiet-btn" data-checklist-delete="'+x.id+'" aria-label="Удалить пункт: '+esc(x.title)+'">×</button></div>').join(''):'<div class="empty-state">Добавьте первые вещи или дела, которые нужно подготовить к поездке.</div>';
 }
+function renderPlaceReviews(){
+ const host=$('#placeReviewsList');if(!host)return;const items=state.placeReviews||[];
+ host.innerHTML=items.length?items.map(r=>'<article class="couple-list-item"><div><strong>'+esc(r.name)+'</strong><p>'+esc([r.city,r.address].filter(Boolean).join(' · '))+'</p>'+(r.comment?'<p>'+esc(r.comment)+'</p>':'')+'</div><span class="review-score">'+esc(r.rating)+'/10</span><button type="button" class="quiet-btn" data-place-review-delete="'+r.id+'" aria-label="Удалить оценку">×</button></article>').join(''):'<div class="empty-state">Пока нет оценённых мест. Добавьте первое впечатление выше.</div>';
+}
+async function loadPlaceReviews(){state.placeReviews=await api('/place-reviews');renderPlaceReviews()}
+document.addEventListener('submit',async e=>{
+ const form=e.target.closest('#placeReviewForm');if(!form)return;e.preventDefault();const button=form.querySelector('button[type="submit"]'),feedback=$('#placeReviewFeedback');setBusy(button,true);if(feedback)feedback.textContent='';
+ try{await api('/place-reviews',{method:'POST',body:JSON.stringify({name:$('#placeReviewName').value.trim(),city:$('#placeReviewCity').value.trim(),address:$('#placeReviewAddress').value.trim(),rating:Number($('#placeReviewRating').value),comment:$('#placeReviewComment').value.trim()})});form.reset();await loadPlaceReviews();if(feedback)feedback.textContent='Оценка сохранена. Катюша учтёт её в рекомендациях.';toast('Оценка места сохранена')}
+ catch(err){if(feedback)feedback.textContent=err.message;else toast(err.message)}
+ finally{setBusy(button,false)}
+});
+document.addEventListener('click',async e=>{
+ const del=e.target.closest('[data-place-review-delete]');if(!del)return;if(!confirm('Удалить эту оценку?'))return;setBusy(del,true);try{await api('/place-reviews/'+del.dataset.placeReviewDelete,{method:'DELETE'});await loadPlaceReviews();toast('Оценка удалена')}catch(err){toast(err.message)}finally{if(del.isConnected)setBusy(del,false)}
+});
 let coupleSpaceRequestId=0;
 async function loadCoupleSpace(){
  const requestId=++coupleSpaceRequestId;
- const results=await Promise.allSettled([api('/important-dates'),api('/polls'),api('/checklist')]);
+ const results=await Promise.allSettled([api('/important-dates'),api('/polls'),api('/checklist'),api('/place-reviews')]);
  if(requestId!==coupleSpaceRequestId)return;
  if(results.every(x=>x.status==='rejected'))throw results[0].reason;
  if(results[0].status==='fulfilled')state.importantDates=results[0].value;
  if(results[1].status==='fulfilled')state.polls=results[1].value;
  if(results[2].status==='fulfilled')state.checklist=results[2].value;
+ if(results[3].status==='fulfilled')state.placeReviews=results[3].value;
  results.forEach((x,i)=>{if(x.status==='rejected')console.warn(['Important dates','Polls','Checklist'][i]+' refresh failed',x.reason)});
- renderImportantDates();renderPolls();renderChecklist();renderAchievements();
+ renderImportantDates();renderPolls();renderChecklist();renderPlaceReviews();renderAchievements();
 }
 async function compressMemoryPhoto(file){
  if(!file)return '';
