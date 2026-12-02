@@ -8,5 +8,5 @@ const files = {
   js: readFileSync(resolve(root, "v5/app.js"), "utf8"),
   wishmap: readFileSync(resolve(root, "v5/wishmap.html"), "utf8"),
 };
-writeFileSync(resolve(process.cwd(), "src/v5-assets.ts"), `export const v5Files = ${JSON.stringify(files)};\\n`);
+writeFileSync(resolve(process.cwd(), "src/v5-assets.ts"), `export const v5Files = ${JSON.stringify(files)};\n`);
 console.log("Embedded v5 assets synced:", Object.fromEntries(Object.entries(files).map(([key, value]) => [key, value.length])));
