@@ -588,3 +588,9 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 
 /* Calendar touch targets on compact screens */
 @media(max-width:650px){.day{min-height:44px}.day small{font-size:7px}}
+/* Mobile dialogs: keep actions reachable above browser and Telegram safe areas. */
+@media(max-width:650px){
+ .modal-backdrop{align-items:end;padding:10px 10px max(10px,env(safe-area-inset-bottom));}
+ .modal-card{width:100%;max-height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));padding:22px 17px calc(18px + env(safe-area-inset-bottom));border-radius:20px 20px 16px 16px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
+ .modal-card input,.modal-card select,.modal-card textarea{font-size:16px;}
+}
