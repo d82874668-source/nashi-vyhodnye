@@ -678,11 +678,18 @@ async function tgSetMenuButton(env: Env, chat: number): Promise<boolean> {
   } catch { return false; }
 }
 
+function formatTelegramText(text: string): string {
+  return text
+    .replace(/([.!?])(?:[ 	]+)(?=(?:[А-ЯЁA-Z«„“0-9]))/g, "$1\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function tgSend(env: Env, chat: number, text: string, markup?: unknown): Promise<boolean> {
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chat, text, reply_markup: markup })
+      body: JSON.stringify({ chat_id: chat, text: formatTelegramText(text), reply_markup: markup })
     });
     if (!r.ok) return false;
     const data: any = await r.json();
@@ -695,7 +702,7 @@ async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chat, text: text.slice(0, 3900), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) })
+      body: JSON.stringify({ chat_id: chat, text: formatTelegramText(text).slice(0, 3900), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) })
     });
     return r.ok && (await r.json() as any).ok === true;
   } catch { return false; }
