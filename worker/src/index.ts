@@ -4,6 +4,7 @@ import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
+import { parseTelegramUpdate } from "./telegram-webhook";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
@@ -1181,15 +1182,10 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
 async function webhook(req: Request, env: Env) {
   if (!env.WEBHOOK_SECRET || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
   let upd: any;
-  try {
-    const declaredLength = Number(req.headers.get("Content-Length") || 0);
-    if (declaredLength > 65536) return new Response("payload too large", { status: 413 });
-    const raw = await req.text();
-    if (new TextEncoder().encode(raw).byteLength > 65536) return new Response("payload too large", { status: 413 });
-    upd = JSON.parse(raw);
-    if (!upd || typeof upd !== "object" || Array.isArray(upd)) return new Response("invalid update", { status: 400 });
-  } catch {
-    return new Response("invalid update", { status: 400 });
+  try { upd = parseTelegramUpdate(await req.text(), req.headers.get("Content-Length")); }
+  catch (error) {
+    const tooLarge = error instanceof Error && error.message.includes("too large");
+    return new Response(tooLarge ? "payload too large" : "invalid update", { status: tooLarge ? 413 : 400 });
   }
   const msg = upd.message;
   if (msg?.text === "/linkchat" && msg.chat?.type === "private") {
