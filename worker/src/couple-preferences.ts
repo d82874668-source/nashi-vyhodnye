@@ -147,24 +147,25 @@ export function buildCoupleProfile(input: CoupleProfileInput) {
   })).filter(row => row.kind && row.value);
   const signalGroups = new Map<string, any[]>();
   for (const row of signals) {
-    const key = String(row.kind || "") + "|" + normalizeImplicitSignalKey(String(row.signal_key || row.value || ""));
+    const scope = row.scope === "shared" ? "shared" : "individual";
+    const key = String(row.kind || "") + "|" + scope + "|" + normalizeImplicitSignalKey(String(row.signal_key || row.value || ""));
     if (key.endsWith("|")) continue;
     const group = signalGroups.get(key) || [];
     group.push(row);
     signalGroups.set(key, group);
   }
   const stableSignals = [...signalGroups.values()].flatMap(group => {
+    const scope = group[0].scope === "shared" ? "shared" : "individual";
     const authors = [...new Set(group.map(authorOf))];
-    const maxHits = Math.max(...group.map(row => Number(row.hits) || 1));
-    const shared = group.some(row => row.scope === "shared");
-    const confirmed = (shared && maxHits >= 2) || group.some(row => row.scope === "individual" && (Number(row.hits) || 1) >= 2) ||
-      (authors.length >= 2 && group.every(row => row.scope === "individual"));
-    if (!confirmed) return [];
     const row = group.sort((a,b) => String(b.last_seen || "").localeCompare(String(a.last_seen || "")))[0];
+    const confirmed = scope === "shared"
+      ? group.some(item => (Number(item.hits) || 1) >= 2)
+      : group.some(item => (Number(item.hits) || 1) >= 2) || authors.length >= 2;
+    if (!confirmed) return [];
     return [{
       kind: String(row.kind || ""),
       value: String(row.value || "").slice(0, 100),
-      scope: shared ? "shared" : "individually_confirmed_by_multiple",
+      scope: scope === "shared" ? "shared" : authors.length >= 2 ? "individually_confirmed_by_multiple" : "individual",
       authors,
       confirmations: group.reduce((sum, item) => sum + Math.max(1, Number(item.hits) || 1), 0),
       last_seen: row.last_seen || null
