@@ -78,7 +78,7 @@ export function normalizeImplicitSignalKey(value: string): string {
     .split(/\\s+/)
     .filter(Boolean)
     .map((word) => {
-      if (word.length < 5) return word;
+      if (word.length < 4) return word;
       for (const suffix of suffixes) {
         if (word.length - suffix.length >= 3 && word.endsWith(suffix)) {
           return word.slice(0, -suffix.length);
