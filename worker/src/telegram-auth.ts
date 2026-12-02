@@ -5,9 +5,15 @@ export interface TelegramWebAppUser {
   first_name?: string;
 }
 
+function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 async function sign(keyBytes: Uint8Array, message: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
+  const key = await crypto.subtle.importKey("raw", asArrayBuffer(keyBytes), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, asArrayBuffer(encoder.encode(message))));
 }
 
 export async function verifyTelegramInitData(
@@ -30,9 +36,9 @@ export async function verifyTelegramInitData(
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
   const secret = await sign(encoder.encode("WebAppData"), botToken);
-  const verificationKey = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const verificationKey = await crypto.subtle.importKey("raw", asArrayBuffer(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const signature = Uint8Array.from(hash.match(/../g)!, byte => Number.parseInt(byte, 16));
-  const valid = await crypto.subtle.verify("HMAC", verificationKey, signature, encoder.encode(checkString));
+  const valid = await crypto.subtle.verify("HMAC", verificationKey, asArrayBuffer(signature), asArrayBuffer(encoder.encode(checkString)));
   if (!valid) throw new Error("Invalid Telegram signature");
 
   const authDateRaw = params.get("auth_date") || "";
