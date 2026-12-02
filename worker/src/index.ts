@@ -1225,44 +1225,58 @@ async function webhook(req: Request, env: Env) {
 }
 
 async function dueNotes(env: Env) {
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS note_deliveries (
-    note_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  // Delivery state is separate from the old lock table: a claimed delivery is
+  // not considered sent until Telegram confirms success.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS note_delivery_state (
+    note_id INTEGER NOT NULL, tg_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    locked_until INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT,
     PRIMARY KEY(note_id,tg_id)
   )`).run();
+  await env.DB.prepare("DELETE FROM note_delivery_state WHERE status='sent' AND sent_at < datetime('now','-90 days')").run();
   const now = Math.floor(Date.now()/1000);
   const due: any[] = (await env.DB.prepare("SELECT id,pair_id,title,due_at,chat_id FROM notes WHERE completed=0 AND sent_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 100").bind(now).all()).results;
   for (const note of due) {
     const members: any[] = (await env.DB.prepare("SELECT tg_id,notify FROM users WHERE pair_id=?").bind(note.pair_id).all()).results;
     const recipients = members.filter(member => Number(member.notify ?? 1) === 1);
-    // Respect each participant's Telegram reminder preference. Do not leave
-    // disabled or orphaned reminders pending forever.
     if (!recipients.length) {
       await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
       continue;
     }
     const date = new Date(Number(note.due_at)*1000);
     const when = new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(date);
-    const message = "🔔 Напоминание\n" + note.title + "\n\n" + when;
-    // A shared group message is appropriate only when every pair member has
-    // opted in. Otherwise deliver privately to opted-in members only.
-    if (note.chat_id && recipients.length === members.length) {
-      const lock = await env.DB.prepare("INSERT OR IGNORE INTO note_deliveries(note_id,tg_id) VALUES(?,0)").bind(note.id).run();
-      if (lock.meta.changes) {
-        const sent = await tgChatSend(env,Number(note.chat_id),"🔔 Напоминание для вас двоих:\n"+note.title+"\n\n"+when);
-        if (!sent) await env.DB.prepare("DELETE FROM note_deliveries WHERE note_id=? AND tg_id=0").bind(note.id).run();
+    const groupDelivery = !!note.chat_id && recipients.length === members.length;
+    const targets = groupDelivery ? [{tg_id:0}] : recipients;
+    for (const recipient of targets) {
+      const tgId = Number(recipient.tg_id);
+      // A short lease prevents overlapping cron invocations. Expired leases
+      // are retried; a row is final only after Telegram confirms delivery.
+      const leaseUntil = now + 120;
+      const claim = await env.DB.prepare(`INSERT INTO note_delivery_state(note_id,tg_id,status,locked_until)
+        VALUES(?,?,'pending',?)
+        ON CONFLICT(note_id,tg_id) DO UPDATE SET locked_until=excluded.locked_until
+        WHERE note_delivery_state.status!='sent' AND note_delivery_state.locked_until < ?`)
+        .bind(note.id,tgId,leaseUntil,now).run();
+      if (!claim.meta.changes) continue;
+      let sent = false;
+      try {
+        sent = groupDelivery
+          ? await tgChatSend(env,Number(note.chat_id),"🔔 Напоминание для вас двоих:\n"+note.title+"\n\n"+when)
+          : await tgSend(env,Number(recipient.tg_id),"🔔 Напоминание\n"+note.title+"\n\n"+when);
+      } catch (error) {
+        console.error("Note reminder delivery failed", {note_id:note.id,tg_id:tgId,error});
       }
-      const delivered: any = await env.DB.prepare("SELECT 1 ok FROM note_deliveries WHERE note_id=? AND tg_id=0").bind(note.id).first();
-      if (delivered) await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
-      continue;
+      if (sent) {
+        await env.DB.prepare("UPDATE note_delivery_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE note_id=? AND tg_id=?").bind(note.id,tgId).run();
+      } else {
+        await env.DB.prepare("UPDATE note_delivery_state SET locked_until=0 WHERE note_id=? AND tg_id=? AND status!='sent'").bind(note.id,tgId).run();
+      }
     }
-    for (const recipient of recipients) {
-      const lock = await env.DB.prepare("INSERT OR IGNORE INTO note_deliveries(note_id,tg_id) VALUES(?,?)").bind(note.id,recipient.tg_id).run();
-      if (!lock.meta.changes) continue;
-      const sent = await tgSend(env,Number(recipient.tg_id),message);
-      if (!sent) await env.DB.prepare("DELETE FROM note_deliveries WHERE note_id=? AND tg_id=?").bind(note.id,recipient.tg_id).run();
+    const delivered: any = await env.DB.prepare("SELECT COUNT(*) n FROM note_delivery_state WHERE note_id=? AND status='sent'").bind(note.id).first();
+    if (Number(delivered?.n||0) >= targets.length) {
+      await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
     }
-    const delivered: any = await env.DB.prepare("SELECT COUNT(*) n FROM note_deliveries WHERE note_id=? AND tg_id!=0").bind(note.id).first();
-    if (Number(delivered?.n||0) >= recipients.length) await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
   }
 }
 
