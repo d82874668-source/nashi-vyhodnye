@@ -200,7 +200,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),body.active === false ? 0 : 1).run();
       return json({ ok: true, id: r.meta.last_row_id });
     }
-    if (m === "PUT" && (g = path.match(/^\\/admin\\/places\\/(\\d+)$/))) {
+    if (m === "PUT" && (g = path.match(/^\/admin\/places\/(\d+)$/))) {
       const id = Number(g[1]), name = str(body.name,120,true), category = str(body.category,40,true), city = str(body.city,80,true);
       const lat = num(body.lat), lon = num(body.lon);
       if (!CATS[category]) throw new HttpErr(400, "Выберите категорию из списка");
@@ -210,7 +210,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       if (!r.meta.changes) throw new HttpErr(404,"Место не найдено");
       return json({ ok: true });
     }
-    if (m === "DELETE" && (g = path.match(/^\\/admin\\/places\\/(\\d+)$/))) {
+    if (m === "DELETE" && (g = path.match(/^\/admin\/places\/(\d+)$/))) {
       const r = await db.prepare("UPDATE admin_places SET active=0,updated_at=datetime('now') WHERE id=?").bind(Number(g[1])).run();
       if (!r.meta.changes) throw new HttpErr(404,"Место не найдено");
       return json({ ok: true });
