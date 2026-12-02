@@ -478,7 +478,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       preferences: couplePreferences,
       signals: signalRows.results as any[],
       reviews: coupleReviews,
-      memories: memoryRows.results as any[]
+      memories: memoryRows.results as any[],
+      decisions: decisionRows.results as any[]
     });
     const visited = [
       ...(memoryRows.results as any[]).flatMap((r:any)=>[r.title,r.place].filter(Boolean)),
