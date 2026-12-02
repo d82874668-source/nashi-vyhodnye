@@ -602,9 +602,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "PUT" && (g=path.match(/^\/important-dates\/(\d+)$/))) {
     if(!isDay(body.event_date))throw new HttpErr(400,"Укажите корректную дату");
-    const remind=Math.max(0,Math.min(30,Number(body.remind_days)||0));
-    const result=await db.prepare("UPDATE important_dates SET title=?,event_date=?,repeat_yearly=?,remind_days=? WHERE id=? AND pair_id=?").bind(str(body.title,120,true),body.event_date,body.repeat_yearly?1:0,remind,Number(g[1]),pairOf(u)).run();
-    if(!result.meta.changes)throw new HttpErr(404,"Дата не найдена");
+    const remind=Math.max(0,Math.min(30,Number(body.remind_days)||0)),id=Number(g[1]),pid=pairOf(u);
+    const owned=await db.prepare("SELECT id FROM important_dates WHERE id=? AND pair_id=?").bind(id,pid).first();
+    if(!owned)throw new HttpErr(404,"Дата не найдена");
+    await db.prepare("UPDATE important_dates SET title=?,event_date=?,repeat_yearly=?,remind_days=? WHERE id=? AND pair_id=?").bind(str(body.title,120,true),body.event_date,body.repeat_yearly?1:0,remind,id,pid).run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS reminder_log (pair_id INTEGER NOT NULL,tg_id INTEGER NOT NULL,day TEXT NOT NULL,kind TEXT NOT NULL,sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(pair_id,tg_id,day,kind))").run();
+    await db.prepare("DELETE FROM reminder_log WHERE pair_id=? AND kind=?").bind(pid,"important_date_"+id).run();
     return json({ok:true});
   }
   if (m === "DELETE" && (g=path.match(/^\/important-dates\/(\d+)$/))) {

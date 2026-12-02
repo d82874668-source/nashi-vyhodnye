@@ -295,7 +295,8 @@ function renderAchievements(){
  if($('#achievementPlans'))$('#achievementPlans').textContent=confirmed;
  if($('#achievementReady'))$('#achievementReady').textContent=ready;
 }
-async function loadMemories(){try{state.memories=await api('/memories');renderVisited()}catch(e){console.warn(e)}}
+let memoriesRequestId=0;
+async function loadMemories(){const requestId=++memoriesRequestId;try{const items=await api('/memories');if(requestId!==memoriesRequestId)return;state.memories=items;renderVisited()}catch(e){if(requestId===memoriesRequestId)console.warn(e)}}
 function daysUntilEvent(event){
  const now=new Date(),todayDate=new Date(now.getFullYear(),now.getMonth(),now.getDate());
  let target=parse(event.event_date);
