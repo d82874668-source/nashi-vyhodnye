@@ -438,8 +438,20 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     return json({ok:true,id:result.meta.last_row_id});
   }
   if (m === "PUT" && path.startsWith("/notes/") && Number.isSafeInteger(Number(path.slice(7))) && Number(path.slice(7)) > 0) {
-    const result = await db.prepare("UPDATE notes SET completed=? WHERE id=? AND pair_id=?").bind(body.completed ? 1 : 0,Number(path.slice(7)),pairOf(u)).run();
-    if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
+    const id = Number(path.slice(7)), pid = pairOf(u);
+    if (Object.prototype.hasOwnProperty.call(body, "title") || Object.prototype.hasOwnProperty.call(body, "due_local")) {
+      const title = str(body.title, 160, true);
+      const local = str(body.due_local, 16, true);
+      if (local.length !== 16 || local[4] !== "-" || local[7] !== "-" || local[10] !== "T" || local[13] !== ":") throw new HttpErr(400, "Укажите корректные дату и время");
+      const dueAt = Math.floor(Date.parse(local + ":00+04:00") / 1000);
+      if (!Number.isFinite(dueAt) || dueAt <= Math.floor(Date.now()/1000) || dueAt > Math.floor(Date.now()/1000) + 366*86400) throw new HttpErr(400, "Выберите время в будущем, не дальше чем на год");
+      const result = await db.prepare("UPDATE notes SET title=?,due_at=?,sent_at=NULL WHERE id=? AND pair_id=?").bind(title,dueAt,id,pid).run();
+      if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
+      await db.prepare("DELETE FROM note_deliveries WHERE note_id=?").bind(id).run();
+    } else {
+      const result = await db.prepare("UPDATE notes SET completed=? WHERE id=? AND pair_id=?").bind(body.completed ? 1 : 0,id,pid).run();
+      if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
+    }
     return json({ok:true});
   }
   if (m === "DELETE" && path.startsWith("/notes/") && Number.isSafeInteger(Number(path.slice(7))) && Number(path.slice(7)) > 0) {
