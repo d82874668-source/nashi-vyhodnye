@@ -349,7 +349,7 @@ export default {
       console.error(e); return json({ detail: "Внутренняя ошибка сервера" }, 500);
     }
     const file = url.pathname === "/" || url.pathname === "/index.html" ? "html" : url.pathname === "/theme.css" ? "css" : url.pathname === "/app.js" ? "js" : url.pathname === "/wishmap.html" ? "wishmap" : null;
-    if (file) return new Response(v5Files[file], { headers: { "Content-Type": file === "html" ? "text/html; charset=utf-8" : file === "css" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8", "Cache-Control": "no-cache" } });
+    if (file) return new Response(v5Files[file], { headers: { "Content-Type": file === "html" || file === "wishmap" ? "text/html; charset=utf-8" : file === "css" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8", "Cache-Control": "no-cache" } });
     return env.ASSETS.fetch(req);
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(reminders(env)); },
