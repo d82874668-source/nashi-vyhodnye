@@ -264,7 +264,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const cats = [...new Set([...weatherCats, ...configuredCats])];
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
-    const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\\s+/g, " ");
+    const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ");
     if (body.mode === "new") {
       const seen = new Set(visited.map(normalizePlaceName));
       found = found.filter(x => !seen.has(normalizePlaceName(x.name)));
