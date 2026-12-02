@@ -73,9 +73,9 @@ export function normalizeImplicitSignalKey(value: string): string {
   return String(value || "")
     .toLocaleLowerCase("ru")
     .replace(/ё/g, "е")
-    .replace(/[^\\p{L}\\p{N}\\s-]/gu, " ")
+    .replace(/[^\p{L}\p{N}\s-]/gu, " ")
     .trim()
-    .split(/\\s+/)
+    .split(/\s+/)
     .filter(Boolean)
     .map((word) => {
       if (word.length < 4) return word;
@@ -88,7 +88,6 @@ export function normalizeImplicitSignalKey(value: string): string {
     })
     .join(" ");
 }
-
 
 export type CoupleHistoryEvent = {
   event: "chosen" | "rejected" | "liked";
