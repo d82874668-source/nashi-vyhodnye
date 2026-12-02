@@ -1797,6 +1797,34 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   }
   return true;
 }
+async function handleInlineQuery(env: Env, query: any): Promise<void> {
+  const queryId = String(query?.id || "");
+  if (!queryId) return;
+  const username = String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "").replace(/[^a-z0-9_]/gi, "");
+  const mention = "@" + username + " ";
+  const actions = [
+    { id: "movie", title: "🍿 Подобрать фильм или сериал", description: "Запустить подбор кино прямо в групповом чате", prompt: "Посоветуй фильм на вечер" },
+    { id: "idea", title: "💡 Найти идею для отдыха", description: "Идея с учётом города, предпочтений и погоды", prompt: "Подбери одну конкретную идею для совместного отдыха с учётом нашего города, предпочтений, бюджета и погоды. Не выдумывай места и цены." },
+    { id: "plans", title: "📅 Посмотреть наши планы", description: "Краткая сводка ближайших общих планов", prompt: "Посмотри наши ближайшие планы и свободные дни. Кратко расскажи, что уже запланировано." },
+    { id: "weekend", title: "🌤️ Составить план выходных", description: "Маршрут с учётом графика пары и погоды", prompt: "Составь план ближайших свободных дней с учётом нашего графика, города и погоды. Не выдумывай места, даты и прогноз." },
+    { id: "help", title: "ℹ️ Что умеет бот", description: "Показать подсказку по возможностям помощника", prompt: "Расскажи коротко, чем ты можешь помочь нам в этом чате." }
+  ];
+  const raw = String(query?.query || "").trim().toLowerCase().replace(/ё/g, "е");
+  const aliases: Record<string, string[]> = {
+    movie: ["кино", "фильм", "сериал", "посмотреть", "movie"],
+    idea: ["идея", "отдых", "куда", "сходить", "заняться"],
+    plans: ["план", "календар", "расписан", "дела"],
+    weekend: ["выход", "маршрут", "погода", "уикенд"],
+    help: ["помощ", "умеешь", "команд"]
+  };
+  const filtered = raw ? actions.filter(action => action.title.toLowerCase().includes(raw) || action.description.toLowerCase().includes(raw) || (aliases[action.id] || []).some(word => word.includes(raw) || raw.includes(word))) : actions;
+  const selected = filtered.length ? filtered : actions;
+  const results = selected.map(action => ({ type: "article", id: action.id, title: action.title, description: action.description, input_message_content: { message_text: mention + action.prompt } }));
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/answerInlineQuery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ inline_query_id: queryId, results, cache_time: 0, is_personal: true }) });
+    if (!response.ok) console.error("Telegram answerInlineQuery failed", response.status, (await response.text()).slice(0, 500));
+  } catch (error) { console.error("Telegram inline query response failed", error); }
+}
 async function webhook(req: Request, env: Env) {
   if (!env.WEBHOOK_SECRET || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
   let upd: any;
@@ -1805,6 +1833,7 @@ async function webhook(req: Request, env: Env) {
     const tooLarge = error instanceof Error && error.message.includes("too large");
     return new Response(tooLarge ? "payload too large" : "invalid update", { status: tooLarge ? 413 : 400 });
   }
+  if (upd.inline_query) { await handleInlineQuery(env, upd.inline_query); return new Response("ok"); }
   const msg = upd.message;
   if (upd.callback_query && await handleMoviePickerCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleGroupMenuCallback(env, upd.callback_query)) return new Response("ok");
