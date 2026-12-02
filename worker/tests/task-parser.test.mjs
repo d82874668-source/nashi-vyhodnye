@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { extractGroupTask } from "../src/task-parser.ts";
+
+const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+}).format(new Date(timestamp * 1000));
+
+test("Russian reminder phrase with tomorrow and time is parsed", () => {
+  const task = extractGroupTask("завтра нужно решить вопрос с Рокси в 14 мне будет удобно");
+  assert.ok(task);
+  assert.equal(task.title, "Решить вопрос с Рокси");
+  assert.match(format(task.dueAt), /14:00/);
+  assert.match(format(task.dueAt), /четверг|пятница|суббота|воскресенье|понедельник|вторник|среда/);
+});
+
+test("weekday action phrase without a reminder cue is parsed", () => {
+  const task = extractGroupTask("в пятницу оплатить счёт");
+  assert.ok(task);
+  assert.equal(task.title, "Оплатить счёт");
+  assert.match(format(task.dueAt), /пятница/);
+});
+
+test("day-after-tomorrow action phrase is parsed", () => {
+  const task = extractGroupTask("послезавтра записаться к врачу");
+  assert.ok(task);
+  assert.equal(task.title, "Записаться к врачу");
+});
+
+test("ordinary leisure question is not treated as a task", () => {
+  assert.equal(extractGroupTask("Куда сходить завтра в 14, если будет дождь?"), null);
+});
+
+test("task without a date is left for the assistant", () => {
+  assert.equal(extractGroupTask("Нужно решить вопрос с Рокси"), null);
+});
+
+test("invalid clock time is rejected", () => {
+  assert.equal(extractGroupTask("завтра нужно решить вопрос в 25"), null);
+});
