@@ -1450,7 +1450,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     cfg.ai.systemPrompt || ""
   ].filter(Boolean).join("\n");
   const decisionHistoryRows = (await db.prepare("SELECT event,option,reason,author_name,created_at FROM couple_decision_history WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 30").bind(pairId).all()).results as any[];
-  const normalizePlaceLabel = (value: unknown) => normalizeImplicitSignalKey(String(value || "").replace(/[^\\p{L}\\p{N}\\s-]/gu, " "));
+  const normalizePlaceLabel = (value: unknown) => normalizeImplicitSignalKey(String(value || ""));
   const decisionHistory = decisionHistoryRows.map((entry:any) => {
     const key = normalizePlaceLabel(entry.option);
     const matchingReview = (placeReviews.results as any[]).find((review:any) => {
