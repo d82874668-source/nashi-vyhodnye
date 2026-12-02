@@ -263,3 +263,9 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 /* Final contrast and surface fixes found during theme audit */
 .weather-current,.forecast-day{border-color:var(--line);background:var(--paper);color:var(--ink)}.weather-current-main b,.weather-current-main strong,.weather-detail strong,.weather-sun strong{color:var(--ink)}.weather-detail,.weather-sun,.forecast-date,.forecast-day small{color:var(--muted)}.forecast-temp b{color:var(--ink)}.forecast-temp i{color:var(--muted)}.weather-current .eyebrow{color:var(--muted)}.selected-day,.selected-day strong{color:var(--ink)}.memory-card{background:var(--sage);color:var(--ink)}.plan-result{background:var(--paper);color:var(--ink);border:1px solid var(--line)}.modal-card{border-color:var(--line)}.modal-form label{color:var(--ink)}.modal-form input,.modal-form textarea,.modal-form select{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;padding:11px;background:var(--surface);color:var(--ink)}.modal-form input:focus,.modal-form textarea:focus,.modal-form select:focus{outline:2px solid var(--accent);outline-offset:1px}.theme-option{transition:border-color .15s,background-color .15s}.theme-option:active,.theme-toggle:active{transform:translateY(1px)}body,.brand,.profile-btn,.weather-current,.forecast-day,.calendar-card,.idea,.memory-card,.modal-card,.bottom-nav,.theme-menu{transition:background-color .18s,color .18s,border-color .18s}
+
+/* Couple avatars and label removed from the header */
+.topbar{justify-content:space-between}
+
+/* Remove the decorative hero circle with the “для двоих” label */
+.welcome{justify-content:flex-start}.welcome-mark{display:none!important}
