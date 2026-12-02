@@ -298,9 +298,20 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (!isDay(body.start_date)) throw new HttpErr(400, "Некорректная дата");
     const city = str(body.city, 80), lat = num(body.lat), lon = num(body.lon);
     if (m === "PUT") { await db.prepare("UPDATE pairs SET start_date=?,city=?,lat=?,lon=? WHERE id=?").bind(body.start_date, city, lat, lon, pairOf(u)).run(); return json({ ok: true }); }
+    // Pair creation is a one-time transition for users without a pair.
+    // Run the conditional insert and membership update in one D1 batch so
+    // concurrent requests cannot create orphaned pairs or move a user.
     const code = crypto.randomUUID().replace(/-/g, "").slice(0, 10);
-    const r = await db.prepare("INSERT INTO pairs(code,start_date,city,lat,lon) VALUES(?,?,?,?,?)").bind(code, body.start_date, city, lat, lon).run();
-    await db.prepare("UPDATE users SET pair_id=? WHERE tg_id=?").bind(r.meta.last_row_id, u.tg_id).run(); return json({ ok: true });
+    const results = await db.batch([
+      db.prepare("INSERT INTO pairs(code,start_date,city,lat,lon) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users WHERE tg_id=? AND pair_id IS NULL)")
+        .bind(code, body.start_date, city, lat, lon, u.tg_id),
+      db.prepare("UPDATE users SET pair_id=(SELECT id FROM pairs WHERE code=?) WHERE tg_id=? AND pair_id IS NULL")
+        .bind(code, u.tg_id)
+    ]);
+    if (!results[0]?.meta?.changes || !results[1]?.meta?.changes) {
+      throw new HttpErr(409, "Вы уже состоите в паре. Чтобы создать новое общее пространство, сначала обратитесь в поддержку.");
+    }
+    return json({ ok: true });
   }
   if (m === "GET" && path === "/invite") { const p: any = await db.prepare("SELECT code FROM pairs WHERE id=?").bind(pairOf(u)).first(); return json({ code: p.code, link: `https://t.me/${env.BOT_USERNAME}?start=${p.code}` }); }
   if (m === "POST" && (g = path.match(/^\/join\/(\w+)$/))) {
