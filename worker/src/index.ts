@@ -348,7 +348,7 @@ export default {
       if (e instanceof HttpErr) return json({ detail: e.message }, e.status);
       console.error(e); return json({ detail: "Внутренняя ошибка сервера" }, 500);
     }
-    const file = url.pathname === "/" || url.pathname === "/index.html" ? "html" : url.pathname === "/theme.css" ? "css" : url.pathname === "/app.js" ? "js" : null;
+    const file = url.pathname === "/" || url.pathname === "/index.html" ? "html" : url.pathname === "/theme.css" ? "css" : url.pathname === "/app.js" ? "js" : url.pathname === "/wishmap.html" ? "wishmap" : null;
     if (file) return new Response(v5Files[file], { headers: { "Content-Type": file === "html" ? "text/html; charset=utf-8" : file === "css" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8", "Cache-Control": "no-cache" } });
     return env.ASSETS.fetch(req);
   },
