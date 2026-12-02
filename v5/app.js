@@ -280,8 +280,88 @@ async function openAdminPanel(){
  }catch(e){toast(e.message)}
 }
 
-function renderVisited(){const n=state.memories?.length||0;$('#visitedCount').textContent=n+' '+(n===1?'место':'мест');$('#visitedList').textContent=n?state.memories.map(x=>x.title).join(' · '):'Здесь будут ваши совместные открытия.'}
+function renderVisited(){
+ const items=state.memories||[],n=items.length;
+ $('#visitedCount').textContent=n+' '+(n===1?'воспоминание':n>=2&&n<=4?'воспоминания':'воспоминаний');
+ $('#visitedList').textContent=n?items.slice(0,4).map(x=>x.title).join(' · '):'Здесь будут ваши совместные открытия.';
+ const host=$('#memoryTimeline');if(!host)return;
+ host.innerHTML=n?items.map(x=>'<article class="memory-entry">'+(x.photo?'<img class="memory-photo" src="'+esc(x.photo)+'" alt="Фото: '+esc(x.title)+'" loading="lazy">':'')+'<div class="memory-entry-copy"><div class="memory-entry-meta">'+esc(parse(x.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}))+(x.place?' · '+esc(x.place):'')+'</div><strong>'+esc(x.title)+'</strong><p>'+esc(x.comment||'')+'</p><div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div></div></article>').join(''):'<div class="empty-state">Пока нет воспоминаний. Сохраните ваше первое совместное событие.</div>';
+}
 async function loadMemories(){try{state.memories=await api('/memories');renderVisited()}catch(e){console.warn(e)}}
+function daysUntilEvent(event){
+ const now=new Date(),todayDate=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+ let target=parse(event.event_date);
+ if(event.repeat_yearly){target=new Date(todayDate.getFullYear(),target.getMonth(),target.getDate());if(target<todayDate)target.setFullYear(target.getFullYear()+1)}
+ return Math.round((target-todayDate)/86400000);
+}
+function renderImportantDates(){
+ const host=$('#importantDatesList');if(!host)return;const items=state.importantDates||[];
+ host.innerHTML=items.length?items.map(x=>{const left=daysUntilEvent(x),label=left===0?'Сегодня':left===1?'Завтра':left>1?'Через '+left+' дн.':'Дата прошла';return '<article class="important-date-item"><div class="important-date-icon">♡</div><div class="important-date-copy"><strong>'+esc(x.title)+'</strong><small>'+esc(parse(x.event_date).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}))+(x.repeat_yearly?' · каждый год':'')+'</small></div><span class="date-countdown">'+label+'</span><button class="quiet-btn" data-date-delete="'+x.id+'" aria-label="Удалить дату">×</button></article>'}).join(''):'<div class="empty-state">Добавьте годовщину, день рождения или дату, важную для вас двоих.</div>';
+}
+function renderPolls(){
+ const host=$('#pollsList');if(!host)return;const items=state.polls||[],mine=String(state.me?.tg_id||'');
+ host.innerHTML=items.length?items.map(p=>{const votes=p.votes||[],myVote=votes.find(v=>String(v.tg_id)===mine);return '<article class="couple-poll"><div class="poll-heading"><strong>'+esc(p.question)+'</strong><button class="quiet-btn" data-poll-delete="'+p.id+'">Закрыть</button></div><div class="poll-options">'+(p.options||[]).map((opt,i)=>{const count=votes.filter(v=>Number(v.option_index)===i).length;return '<button type="button" class="poll-option '+(myVote&&Number(myVote.option_index)===i?'chosen':'')+'" data-poll-vote="'+p.id+'" data-option="'+i+'"><span>'+esc(opt)+'</span><b>'+count+'</b></button>'}).join('')+'</div><small class="poll-footnote">'+(myVote?'Ваш выбор сохранён. Его можно изменить.':'Выберите вариант — второй участник сможет проголосовать независимо.')+' · '+votes.length+' голос(а)</small></article>'}).join(''):'<div class="empty-state">Создайте первый опрос: куда поехать, что посмотреть или как провести вечер.</div>';
+}
+function renderChecklist(){
+ const host=$('#checklistList');if(!host)return;const items=state.checklist||[],done=items.filter(x=>x.completed).length;
+ host.innerHTML=items.length?'<div class="checklist-progress"><span>'+done+' из '+items.length+' готово</span><div><i style="width:'+(done/items.length*100)+'%"></i></div></div>'+items.map(x=>'<div class="checklist-item '+(x.completed?'done':'')+'"><label><input type="checkbox" data-checklist-toggle="'+x.id+'" '+(x.completed?'checked':'')+'><span>'+esc(x.title)+'</span></label><button class="quiet-btn" data-checklist-delete="'+x.id+'" aria-label="Удалить пункт">×</button></div>').join(''):'<div class="empty-state">Добавьте первые вещи или дела, которые нужно подготовить к поездке.</div>';
+}
+async function loadCoupleSpace(){
+ const [importantDates,polls,checklist]=await Promise.all([api('/important-dates'),api('/polls'),api('/checklist')]);
+ state.importantDates=importantDates;state.polls=polls;state.checklist=checklist;
+ renderImportantDates();renderPolls();renderChecklist();
+}
+async function compressMemoryPhoto(file){
+ if(!file)return '';
+ if(!file.type.startsWith('image/'))throw Error('Выберите файл изображения');
+ const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Не удалось прочитать фотографию'));reader.readAsDataURL(file)});
+ const img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('Не удалось открыть фотографию'));image.src=data});
+ let width=Math.min(1000,img.width),height=Math.round(img.height*width/img.width),quality=.72,output='';
+ for(let attempt=0;attempt<4;attempt++){
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(img,0,0,width,height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+  if(!blob)throw Error('Не удалось обработать фотографию');
+  output=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Не удалось обработать фотографию'));reader.readAsDataURL(blob)});
+  if(output.length<170000)return output;
+  width=Math.round(width*.78);height=Math.round(height*.78);quality=Math.max(.45,quality-.08);
+ }
+ throw Error('Фотография слишком большая. Выберите снимок меньшего размера.');
+}
+function openMemoryForm(){
+ if(!requireTelegram())return;
+ overlay('<span class="eyebrow">ВАША ОБЩАЯ ИСТОРИЯ</span><h2>Сохранить воспоминание</h2><form id="memoryForm" class="modal-form"><label>Что запомнилось?<input id="memoryTitle" maxlength="120" required placeholder="Например, наш первый поход к морю"></label><label>Дата<input id="memoryDay" type="date" required value="'+iso(today())+'"></label><label>Место<input id="memoryPlace" maxlength="120" placeholder="Город или место"></label><label>Фотография<input id="memoryPhoto" type="file" accept="image/*"><small>Фото сожмётся перед сохранением.</small></label><label>История<textarea id="memoryComment" maxlength="1000" rows="3" placeholder="Что хочется помнить об этом дне?"></textarea></label><label>Насколько особенным был этот день?<select id="memoryRating"><option value="5">5 — незабываемо</option><option value="4">4 — очень здорово</option><option value="3">3 — хорошо</option><option value="2">2 — обычно</option><option value="1">1 — не задался</option></select></label><button class="primary-btn" type="submit">Сохранить воспоминание</button></form>');
+ $('#memoryForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{const photo=await compressMemoryPhoto($('#memoryPhoto').files[0]);await api('/memories',{method:'POST',body:JSON.stringify({title:$('#memoryTitle').value,day:$('#memoryDay').value,place:$('#memoryPlace').value,comment:$('#memoryComment').value,rating:Number($('#memoryRating').value),photo})});closeModal();await loadMemories();toast('Воспоминание сохранено у вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+}
+function openImportantDateForm(){
+ if(!requireTelegram())return;
+ overlay('<span class="eyebrow">ВАШИ ОСОБЕННЫЕ ДНИ</span><h2>Добавить важную дату</h2><form id="importantDateForm" class="modal-form"><label>Что отмечаем?<input id="importantTitle" maxlength="120" required placeholder="Годовщина, день рождения…"></label><label>Дата<input id="importantDay" type="date" required value="'+iso(today())+'"></label><label class="check-label"><input id="importantRepeat" type="checkbox" checked> Повторять каждый год</label><label>Напомнить за<select id="importantRemind"><option value="0">В день события</option><option value="1" selected>За 1 день</option><option value="3">За 3 дня</option><option value="7">За неделю</option><option value="14">За 2 недели</option><option value="30">За месяц</option></select></label><button class="primary-btn" type="submit">Сохранить дату</button></form>');
+ $('#importantDateForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{await api('/important-dates',{method:'POST',body:JSON.stringify({title:$('#importantTitle').value,event_date:$('#importantDay').value,repeat_yearly:$('#importantRepeat').checked,remind_days:Number($('#importantRemind').value)})});closeModal();await loadCoupleSpace();toast('Дата сохранена. Напоминание придёт в Telegram.')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+}
+function openPollForm(){
+ if(!requireTelegram())return;
+ overlay('<span class="eyebrow">РЕШАЕМ ВДВОЁМ</span><h2>Создать опрос</h2><form id="pollForm" class="modal-form"><label>Что выбираем?<input id="pollQuestion" maxlength="180" required placeholder="Например, куда поедем в субботу?"></label><label>Варианты — каждый с новой строки<textarea id="pollOptions" rows="5" required placeholder="Море\nГоры\nПрогулка по городу"></textarea></label><small>От 2 до 5 вариантов. Каждый из вас сможет проголосовать и изменить свой выбор.</small><button class="primary-btn" type="submit">Создать опрос</button></form>');
+ $('#pollForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter,options=$('#pollOptions').value.split('\n').map(x=>x.trim()).filter(Boolean);setBusy(btn,true);try{await api('/polls',{method:'POST',body:JSON.stringify({question:$('#pollQuestion').value,options})});closeModal();await loadCoupleSpace();toast('Опрос создан для вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+}
+function openChecklistForm(){
+ if(!requireTelegram())return;
+ overlay('<span class="eyebrow">ПОДГОТОВКА К ПОЕЗДКЕ</span><h2>Добавить пункт</h2><form id="checklistForm" class="modal-form"><label>Что нужно подготовить?<input id="checklistTitle" maxlength="160" required placeholder="Паспорта, зарядки, лекарства…"></label><button class="primary-btn" type="submit">Добавить в список</button></form>');
+ $('#checklistForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{await api('/checklist',{method:'POST',body:JSON.stringify({title:$('#checklistTitle').value})});closeModal();await loadCoupleSpace();toast('Пункт добавлен')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+}
+$('#addMemory')?.addEventListener('click',openMemoryForm);
+$('#addImportantDate')?.addEventListener('click',openImportantDateForm);
+$('#addPoll')?.addEventListener('click',openPollForm);
+$('#addChecklistItem')?.addEventListener('click',openChecklistForm);
+$('#surprisePlan')?.addEventListener('click',()=>{const moods=['romantic','active','calm'];$('#budget').value='any';$('#mood').value=moods[Math.floor(Math.random()*moods.length)];$('#makePlan').click()});
+document.addEventListener('click',async e=>{
+ const delMemory=e.target.closest('[data-memory-delete]');if(delMemory){if(!confirm('Удалить это воспоминание у вас обоих?'))return;setBusy(delMemory,true);try{await api('/memories/'+delMemory.dataset.memoryDelete,{method:'DELETE'});await loadMemories();toast('Воспоминание удалено')}catch(err){toast(err.message)}finally{if(delMemory.isConnected)setBusy(delMemory,false)}return}
+ const delDate=e.target.closest('[data-date-delete]');if(delDate){if(!confirm('Удалить эту важную дату?'))return;setBusy(delDate,true);try{await api('/important-dates/'+delDate.dataset.dateDelete,{method:'DELETE'});await loadCoupleSpace();toast('Дата удалена')}catch(err){toast(err.message)}finally{if(delDate.isConnected)setBusy(delDate,false)}return}
+ const delPoll=e.target.closest('[data-poll-delete]');if(delPoll){if(!confirm('Закрыть этот опрос у вас обоих?'))return;setBusy(delPoll,true);try{await api('/polls/'+delPoll.dataset.pollDelete,{method:'DELETE'});await loadCoupleSpace();toast('Опрос закрыт')}catch(err){toast(err.message)}finally{if(delPoll.isConnected)setBusy(delPoll,false)}return}
+ const vote=e.target.closest('[data-poll-vote]');if(vote){setBusy(vote,true);try{await api('/polls/'+vote.dataset.pollVote+'/vote',{method:'POST',body:JSON.stringify({option_index:Number(vote.dataset.option)})});await loadCoupleSpace();toast('Ваш выбор сохранён')}catch(err){toast(err.message)}finally{if(vote.isConnected)setBusy(vote,false)}return}
+ const delCheck=e.target.closest('[data-checklist-delete]');if(delCheck){if(!confirm('Удалить пункт из общего списка?'))return;setBusy(delCheck,true);try{await api('/checklist/'+delCheck.dataset.checklistDelete,{method:'DELETE'});await loadCoupleSpace()}catch(err){toast(err.message)}finally{if(delCheck.isConnected)setBusy(delCheck,false)}}
+});
+document.addEventListener('change',async e=>{
+ const check=e.target.closest('[data-checklist-toggle]');if(!check)return;const next=check.checked;setBusy(check,true);try{await api('/checklist/'+check.dataset.checklistToggle,{method:'PUT',body:JSON.stringify({completed:next})});await loadCoupleSpace()}catch(err){check.checked=!next;toast(err.message)}finally{if(check.isConnected)setBusy(check,false)}
+});
 function profile(){const mate=(state.pair?.members||[]).find(x=>x.tg_id!==state.me.tg_id);overlay('<span class="eyebrow">ВАШЕ ПРОСТРАНСТВО</span><h2>'+esc(state.pair?.city||'Пара')+'</h2><p>'+(mate?'Вместе с '+esc(mate.name||'партнёром'):'Пригласите второго человека, чтобы синхронизировать планы.')+'</p><div class="invite-panel"><small>ССЫЛКА-ПРИГЛАШЕНИЕ</small><strong id="inviteText">Загружаем…</strong><button class="outline-btn" id="copyInvite">Скопировать приглашение</button></div><form id="settingsForm" class="modal-form"><label>Город<input id="settingsCity" maxlength="80" value="'+esc(state.pair?.city||'')+'"></label><label>Первый день графика 2/2<input id="settingsStart" type="date" value="'+esc(state.pair?.start_date||iso(today()))+'"></label><button class="primary-btn" type="submit">Сохранить настройки</button></form>'+(state.isAdmin?'<button class="outline-btn admin-open-btn" id="openAdmin">Открыть панель администратора ↗</button>':'')+''+'<button class="quiet-btn" id="closeProfile">Закрыть</button>');applyAppTheme(document.documentElement.getAttribute('data-theme')||'light');if(state.isAdmin)$('#openAdmin').onclick=()=>openAdminPanel();api('/invite').then(x=>{$('#inviteText').textContent=x.link;$('#copyInvite').onclick=()=>{navigator.clipboard?.writeText(x.link).then(()=>toast('Ссылка скопирована')).catch(()=>toast(x.link))}}).catch(e=>$('#inviteText').textContent=e.message);$('#settingsForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;setBusy(b,true);try{const c=await coords();await api('/pair',{method:'PUT',body:JSON.stringify({city:$('#settingsCity').value,start_date:$('#settingsStart').value,lat:c?.lat??state.pair.lat,lon:c?.lon??state.pair.lon})});closeModal();await boot();toast('Настройки обновлены')}catch(err){toast(err.message)}finally{setBusy(b,false)}};$('#closeProfile').onclick=closeModal}
 $('#profileBtn').onclick=()=>state.me?profile():requireTelegram();
 document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));document.getElementById(b.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'})});
@@ -332,7 +412,7 @@ document.addEventListener('click',async e=>{
  }catch(err){toast(err.message)}
 });
 
-async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
+async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 function presenceAgo(ts){if(!ts)return'Ещё не заходил(а)';const diff=Math.max(0,Date.now()-Number(ts));if(diff<60000)return'Только что';if(diff<3600000)return Math.floor(diff/60000)+' мин. назад';const d=new Date(Number(ts));if(new Date().toDateString()===d.toDateString())return'Сегодня в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
 function renderPresence(){const list=state.presence||[];const mine=String(state.me?.tg_id||'');const mate=list.find(x=>String(x.tg_id)!==mine);const me=list.find(x=>String(x.tg_id)===mine);const person=(x,label)=>'<article class="presence-person"><span class="presence-avatar">'+esc((x?.name||label||'?').slice(0,1).toUpperCase())+'</span><div class="presence-copy"><strong>'+esc(x?.name||label)+'</strong><small class="'+(x?.online?'online':'offline')+'">'+(x?.online?'Сейчас в сети':x?.last_seen?'Был(а) в сети '+esc(presenceAgo(x.last_seen)):'Ещё не заходил(а)')+'</small></div><i class="presence-dot '+(x?.online?'online':'offline')+'"></i></article>';
 const content=$('#presenceContent');if(content)content.innerHTML='<div class="presence-list">'+person(me,'Вы')+person(mate,'Вторая половинка')+'</div><p class="presence-footnote">Статус обновляется автоматически, пока приложение открыто.</p>';}
@@ -348,9 +428,10 @@ async function syncSharedData(){
  if(!state.pair||!state.initData||sharedSyncBusy||document.hidden)return;
  sharedSyncBusy=true;
  try{
-  const modal=$('#modal'),modalOpen=!!(modal&&!modal.hidden),plansFocused=!!$('#sharedPlans')?.contains(document.activeElement);
+  const modal=$('#modal'),modalOpen=!!(modal&&!modal.hidden),plansFocused=!!$('#sharedPlans')?.contains(document.activeElement),spaceFocused=!!$('#couple-space')?.contains(document.activeElement);
   const jobs=[loadCalendar()];
   if(!modalOpen&&!plansFocused)jobs.push(loadPlans(),loadNotes());
+  if(!modalOpen&&!spaceFocused)jobs.push(loadMemories(),loadCoupleSpace());
   await Promise.all(jobs);
   renderCalendar();renderNext();
  }catch(e){console.warn('Shared data sync failed',e)}

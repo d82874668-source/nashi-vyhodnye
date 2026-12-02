@@ -1,0 +1,38 @@
+ALTER TABLE memories ADD COLUMN place TEXT NOT NULL DEFAULT '';
+ALTER TABLE memories ADD COLUMN photo TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS important_dates(
+  id INTEGER PRIMARY KEY,
+  pair_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  event_date TEXT NOT NULL,
+  repeat_yearly INTEGER NOT NULL DEFAULT 0,
+  remind_days INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS important_dates_pair_date ON important_dates(pair_id,event_date);
+
+CREATE TABLE IF NOT EXISTS couple_polls(
+  id INTEGER PRIMARY KEY,
+  pair_id INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  created_by INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS couple_poll_votes(
+  poll_id INTEGER NOT NULL REFERENCES couple_polls(id) ON DELETE CASCADE,
+  tg_id INTEGER NOT NULL,
+  option_index INTEGER NOT NULL,
+  PRIMARY KEY(poll_id,tg_id)
+);
+CREATE TABLE IF NOT EXISTS trip_checklist(
+  id INTEGER PRIMARY KEY,
+  pair_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

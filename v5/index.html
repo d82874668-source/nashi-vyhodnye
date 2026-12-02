@@ -91,14 +91,31 @@
     <label>Бюджет на двоих<select id="budget"><option value="any">Без ограничений</option><option value="low">До 30 AZN</option><option value="mid">30–80 AZN</option><option value="high">От 80 AZN</option></select></label>
     <label>Настроение<select id="mood"><option value="any">Удиви нас</option><option value="active">Хочется движения</option><option value="calm">Спокойный вечер</option><option value="romantic">Романтика</option></select></label>
   </div>
-  <button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button>
+  <div class="planner-actions"><button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button><button class="outline-btn surprise-btn" id="surprisePlan">Удиви нас</button></div>
   <div id="planResult" class="plan-result" hidden></div>
   <p class="planner-disclaimer">Пока это подборка идей, а не бронирование реальных мест.</p>
 </section>
 
-<section class="section memory-section">
-  <div class="section-head"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Уже побывали</h2><p>Сохраняйте места, в которые захочется вернуться.</p></div><span class="section-number">03</span></div>
-  <div class="memory-card"><span class="memory-icon">∞</span><div><strong id="visitedCount">0 мест</strong><p id="visitedList">Здесь будут ваши совместные открытия.</p></div></div>
+<section class="section memory-section" id="memories-section">
+  <div class="section-head"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Наши воспоминания</h2><p>Сохраняйте фотографии, места и маленькие истории, к которым захочется вернуться.</p></div><span class="section-number">03</span></div>
+  <div class="memory-card"><span class="memory-icon">∞</span><div><strong id="visitedCount">0 воспоминаний</strong><p id="visitedList">Здесь будут ваши совместные открытия.</p></div></div>
+  <button class="outline-btn" id="addMemory">+ Сохранить воспоминание</button>
+  <div class="memory-timeline" id="memoryTimeline"><div class="empty-state">Загружаем вашу историю…</div></div>
+</section>
+<section class="section couple-space" id="couple-space">
+  <div class="section-head"><div><span class="eyebrow">ВАШЕ ОБЩЕЕ ПРОСТРАНСТВО</span><h2>Важное для нас</h2><p>Памятные даты, решения и подготовка к вашим приключениям.</p></div><span class="section-number">04</span></div>
+  <div class="couple-feature" id="importantDatesPanel">
+    <div class="couple-feature-head"><div><span class="eyebrow">НЕ ЗАБЫТЬ</span><h3>Важные даты</h3><p>Годовщины, дни рождения и особенные события.</p></div><button class="outline-btn" id="addImportantDate">+ Дата</button></div>
+    <div id="importantDatesList" class="couple-list"><div class="empty-state">Загружаем даты…</div></div>
+  </div>
+  <div class="couple-feature" id="pollsPanel">
+    <div class="couple-feature-head"><div><span class="eyebrow">РЕШАЕМ ВМЕСТЕ</span><h3>Выбираем вдвоём</h3><p>Предложите варианты и проголосуйте независимо друг от друга.</p></div><button class="outline-btn" id="addPoll">+ Опрос</button></div>
+    <div id="pollsList" class="couple-list"><div class="empty-state">Загружаем варианты…</div></div>
+  </div>
+  <div class="couple-feature" id="tripChecklistPanel">
+    <div class="couple-feature-head"><div><span class="eyebrow">ПЕРЕД ПОЕЗДКОЙ</span><h3>Список сборов</h3><p>Общий чек-лист: отмечайте то, что уже готово.</p></div><button class="outline-btn" id="addChecklistItem">+ Пункт</button></div>
+    <div id="checklistList" class="couple-list"><div class="empty-state">Загружаем список…</div></div>
+  </div>
 </section>
 <section class="section wishmap-section" id="wishmap-section">
   <div class="section-head"><div><span class="eyebrow">ВАШИ МЕЧТЫ И ОБЩИЕ ВПЕЧАТЛЕНИЯ</span><h2>Карта желаний</h2><p>Собирайте мечты, отмечайте маленькие шаги и сохраняйте вашу общую историю.</p></div><span class="section-number">04</span></div>
@@ -111,7 +128,7 @@
 <button class="nav-item" data-target="calendar-panel"><span>▦</span>Календарь</button>
 <button class="nav-item" data-target="notes-section"><span>◷</span>Заметки</button>
 <button class="nav-item" data-target="planner"><span>♡</span>План</button>
-<button class="nav-item" data-target="wishmap-section"><span>✧</span>Желания</button>
+<button class="nav-item" data-target="couple-space"><span>♡</span>Наше</button><button class="nav-item" data-target="wishmap-section"><span>✧</span>Желания</button>
 </nav>
 </div>
 <script src="/app.js"></script>

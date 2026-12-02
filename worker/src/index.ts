@@ -573,10 +573,72 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       return json({ok:true});
     }
   }
-  if (m === "GET" && path === "/memories") return json((await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC").bind(pairOf(u)).all()).results);
+  if (m === "GET" && path === "/memories") return json((await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC,id DESC").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/memories") {
-    const rt = Number(body.rating); if (!isDay(body.day) || !(rt >= 1 && rt <= 5)) throw new HttpErr(400, "Некорректные данные");
-    await db.prepare("INSERT INTO memories(pair_id,title,day,rating,comment) VALUES(?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), body.day, rt, str(body.comment, 1000)).run(); return json({ ok: true });
+    const rt = Number(body.rating), photo = str(body.photo, 180000);
+    if (!isDay(body.day) || !(rt >= 1 && rt <= 5)) throw new HttpErr(400, "Некорректные данные");
+    if (photo && !photo.startsWith("data:image/") && !/^https:\/\//i.test(photo)) throw new HttpErr(400, "Для фотографии укажите ссылку HTTPS или загрузите файл");
+    await db.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?,?,?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), body.day, rt, str(body.comment, 1000), str(body.place,120), photo).run(); return json({ ok: true });
+  }
+  if (m === "DELETE" && (g = path.match(/^\/memories\/(\d+)$/))) {
+    const result = await db.prepare("DELETE FROM memories WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if (!result.meta.changes) throw new HttpErr(404,"Воспоминание не найдено");
+    return json({ok:true});
+  }
+  if (m === "GET" && path === "/important-dates") return json((await db.prepare("SELECT * FROM important_dates WHERE pair_id=? ORDER BY event_date,id").bind(pairOf(u)).all()).results);
+  if (m === "POST" && path === "/important-dates") {
+    if (!isDay(body.event_date)) throw new HttpErr(400,"Укажите корректную дату");
+    const title=str(body.title,120,true), remind=Math.max(0,Math.min(30,Number(body.remind_days)||0));
+    const result=await db.prepare("INSERT INTO important_dates(pair_id,title,event_date,repeat_yearly,remind_days,created_by) VALUES(?,?,?,?,?,?)").bind(pairOf(u),title,body.event_date,body.repeat_yearly?1:0,remind,u.tg_id).run();
+    return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "DELETE" && (g=path.match(/^\/important-dates\/(\d+)$/))) {
+    const result=await db.prepare("DELETE FROM important_dates WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Дата не найдена");
+    return json({ok:true});
+  }
+  if (m === "GET" && path === "/polls") {
+    const rows:any[]=(await db.prepare("SELECT * FROM couple_polls WHERE pair_id=? AND active=1 ORDER BY id DESC").bind(pairOf(u)).all()).results;
+    for(const poll of rows){poll.options=JSON.parse(poll.options_json||"[]");poll.votes=(await db.prepare("SELECT tg_id,option_index FROM couple_poll_votes WHERE poll_id=?").bind(poll.id).all()).results;}
+    return json(rows);
+  }
+  if (m === "POST" && path === "/polls") {
+    const question=str(body.question,180,true), options=Array.isArray(body.options)?body.options.map((x:any)=>str(x,100,true)).filter(Boolean):[];
+    const unique=[...new Set(options)];
+    if(unique.length<2||unique.length>5)throw new HttpErr(400,"Добавьте от двух до пяти разных вариантов");
+    const result=await db.prepare("INSERT INTO couple_polls(pair_id,question,options_json,created_by) VALUES(?,?,?,?)").bind(pairOf(u),question,JSON.stringify(unique),u.tg_id).run();
+    return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "POST" && (g=path.match(/^\/polls\/(\d+)\/vote$/))) {
+    const id=Number(g[1]), option=Number(body.option_index);
+    const poll:any=await db.prepare("SELECT options_json FROM couple_polls WHERE id=? AND pair_id=? AND active=1").bind(id,pairOf(u)).first();
+    if(!poll)throw new HttpErr(404,"Опрос не найден");
+    const options=JSON.parse(poll.options_json||"[]");
+    if(!Number.isInteger(option)||option<0||option>=options.length)throw new HttpErr(400,"Выберите вариант из списка");
+    await db.prepare("INSERT INTO couple_poll_votes(poll_id,tg_id,option_index) VALUES(?,?,?) ON CONFLICT(poll_id,tg_id) DO UPDATE SET option_index=excluded.option_index").bind(id,u.tg_id,option).run();
+    return json({ok:true});
+  }
+  if (m === "DELETE" && (g=path.match(/^\/polls\/(\d+)$/))) {
+    await db.prepare("DELETE FROM couple_poll_votes WHERE poll_id=?").bind(Number(g[1])).run();
+    const result=await db.prepare("DELETE FROM couple_polls WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Опрос не найден");
+    return json({ok:true});
+  }
+  if (m === "GET" && path === "/checklist") return json((await db.prepare("SELECT * FROM trip_checklist WHERE pair_id=? ORDER BY completed ASC,id DESC").bind(pairOf(u)).all()).results);
+  if (m === "POST" && path === "/checklist") {
+    const title=str(body.title,160,true);
+    const result=await db.prepare("INSERT INTO trip_checklist(pair_id,title,created_by) VALUES(?,?,?)").bind(pairOf(u),title,u.tg_id).run();
+    return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "PUT" && (g=path.match(/^\/checklist\/(\d+)$/))) {
+    const result=await db.prepare("UPDATE trip_checklist SET completed=? WHERE id=? AND pair_id=?").bind(body.completed?1:0,Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Пункт списка не найден");
+    return json({ok:true});
+  }
+  if (m === "DELETE" && (g=path.match(/^\/checklist\/(\d+)$/))) {
+    const result=await db.prepare("DELETE FROM trip_checklist WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Пункт списка не найден");
+    return json({ok:true});
   }
   if (m === "PUT" && (g = path.match(/^\/notify\/([01])$/))) { await db.prepare("UPDATE users SET notify=? WHERE tg_id=?").bind(Number(g[1]), u.tg_id).run(); return json({ ok: true }); }
   throw new HttpErr(404, "Не найдено");
@@ -682,6 +744,31 @@ async function reminders(env: Env) {
   }
 }
 
+
+async function importantDateReminders(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS reminder_log (pair_id INTEGER NOT NULL,tg_id INTEGER NOT NULL,day TEXT NOT NULL,kind TEXT NOT NULL,sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(pair_id,tg_id,day,kind))`).run();
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
+  const today=part("year")+"-"+part("month")+"-"+part("day"), todayNum=Date.UTC(Number(part("year")),Number(part("month"))-1,Number(part("day")));
+  const events:any[]=(await env.DB.prepare("SELECT * FROM important_dates").all()).results;
+  for(const event of events){
+    let target=String(event.event_date||"");
+    if(event.repeat_yearly){target=part("year")+target.slice(4);if(target<today)target=String(Number(part("year"))+1)+target.slice(4);}
+    if(!isDay(target)||(!event.repeat_yearly&&target<today))continue;
+    const diff=Math.round((Date.UTC(Number(target.slice(0,4)),Number(target.slice(5,7))-1,Number(target.slice(8,10)))-todayNum)/86400000);
+    if(diff!==Number(event.remind_days||0))continue;
+    const users:any[]=(await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=? AND notify=1").bind(event.pair_id).all()).results;
+    for(const user of users){
+      const kind="important_date_"+event.id;
+      const lock=await env.DB.prepare("INSERT OR IGNORE INTO reminder_log(pair_id,tg_id,day,kind) VALUES(?,?,?,?)").bind(event.pair_id,user.tg_id,target,kind).run();
+      if(!lock.meta.changes)continue;
+      const when=diff===0?"сегодня":diff===1?"завтра":"через "+diff+" дн.";
+      const sent=await tgSend(env,user.tg_id,"Важная дата "+when+": "+event.title+". Откройте «Наши выходные», чтобы подготовиться.");
+      if(!sent)await env.DB.prepare("DELETE FROM reminder_log WHERE pair_id=? AND tg_id=? AND day=? AND kind=?").bind(event.pair_id,user.tg_id,target,kind).run();
+    }
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -707,6 +794,7 @@ export default {
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async()=> {
       await dueNotes(env);
+      await importantDateReminders(env);
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
       const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
       if (hour === "09" && minute === "00") await reminders(env);
