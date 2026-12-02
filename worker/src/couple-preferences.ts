@@ -8,7 +8,7 @@ export function extractCouplePreference(text: string): { kind: PreferenceKind; v
   const body = (explicit?.[1] || raw).trim().replace(/^что\s+/iu, "");
 
   const budget = body.match(/(?:наш|общий|обычный)?\s*бюджет(?:\s+на\s+(?:выходные|свидание|досуг|поход))?\s*(?:—|:|до|около|примерно)?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(манат(?:а|ов)?|azn|₼|руб(?:лей|ля)?|р(?:уб)?\.?|usd|\$|евро|€)/iu);
-  if (budget) return { kind: "budget", value: budget[0].replace(/\s+/g, " ").trim() };
+  if (budget) return { kind: "budget", value: budget[0].replace(/^(?:наш|общий|обычный)\s+/iu, "").replace(/\s+/g, " ").trim() };
 
   const patterns: Array<[PreferenceKind, RegExp]> = [
     ["visited", /^(?:мы\s+)?(?:уже\s+)?(?:были|посещали|ходили)\s+(?:в|на)\s+(.+)$/iu],
