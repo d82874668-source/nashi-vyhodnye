@@ -121,8 +121,8 @@ export function matchesPlaceReference(placeName: unknown, references: unknown[])
     .toLocaleLowerCase("ru")
     .replace(/ё/g, "е")
     .replace(/[«»"'.,!?()]/g, " ")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
     .trim();
   const candidate = normalize(placeName);
   if (!candidate) return false;
