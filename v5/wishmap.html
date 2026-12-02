@@ -272,10 +272,10 @@ document.addEventListener("click",e=>{
  else if(a==="saveWish"){const ti=$("#f_t").value.trim();if(!ti)return toast("Напишите название мечты");
   const steps=[];
   closeSheet();save("wishes",{id:uid(),title:ti,note:$("#f_n").value.trim(),cat:CATS[selC][0]+" "+CATS[selC][1],steps,prog:0,due:$("#f_due").value,img:pend||"",done:false,comments:[],by:me,ts:Date.now()});toast("Мечта добавлена")}
- else if(a==="saveMem"){const x=$("#f_t").value.trim();if(!x)return toast("Напишите воспоминание");closeSheet();save("memories",{id:uid(),text:x,date:$("#f_d").value,img:pend||"",ic:MIC[selM],author:me,ts:Date.now()});earn(10);toast("Воспоминание сохранено")}
+ else if(a==="saveMem"){const x=$("#f_t").value.trim();if(!x)return toast("Напишите воспоминание");closeSheet();save("memories",{id:uid(),text:x,date:$("#f_d").value,img:pend||"",ic:MIC[selM],author:me,ts:Date.now()});toast("Воспоминание сохранено")}
  else if(a==="step"&&w){const n=JSON.parse(JSON.stringify(w));n.steps[+t.dataset.i].d=t.checked;if(n.steps.every(s=>s.d)){n.done=true;hearts()}else n.done=false;save("wishes",n)}
  else if(a==="addStep"&&w){const v=$("#ns_"+id).value.trim();if(!v)return;const n=JSON.parse(JSON.stringify(w));(n.steps=n.steps||[]).push({t:v,d:false});n.done=false;save("wishes",n)}
- else if(a==="done"&&w){const n=JSON.parse(JSON.stringify(w));n.done=!n.done;n.prog=n.done?100:0;if(n.done){if(!n.rew){n.rew=1;earn(50)};(n.steps||[]).forEach(s=>s.d=true);hearts();toast("Ура! Мечта исполнена")}else(n.steps||[]).forEach(s=>s.d=false);save("wishes",n)}
+ else if(a==="done"&&w){const n=JSON.parse(JSON.stringify(w));n.done=!n.done;n.prog=n.done?100:0;if(n.done){(n.steps||[]).forEach(s=>s.d=true);hearts();toast("Ура! Мечта исполнена")}else(n.steps||[]).forEach(s=>s.d=false);save("wishes",n)}
  else if(a==="addCm"&&w){const v=$("#nc_"+id).value.trim();if(!v)return;needName(()=>{const n=JSON.parse(JSON.stringify(S.wishes.find(x=>x.id===id)||w));(n.comments=n.comments||[]).push({a:me,t:v,ts:Date.now()});save("wishes",n)})}
  else if(a==="theme")themeSheet();
  else if(a==="setTheme"){applyTheme(t.dataset.v);if($("#ov").classList.contains("on"))themeSheet()}
@@ -299,13 +299,13 @@ document.addEventListener("click",e=>{
  else if(a==="since")sinceSheet();
  else if(a==="saveSince"){const v=$("#f_since").value;if(!v)return toast("Выберите дату");closeSheet();setMeta({since:v})}
  else if(a==="saveList"){const ti=$("#f_t").value.trim();if(!ti)return toast("Введите название");const o={id:uid(),title:ti,note:$("#f_n").value.trim(),img:pend||"",done:false,by:me,ts:Date.now()};if(lk==="gifts")o.who=$("#f_w").value.trim();closeSheet();save(lk,o);toast("Добавлено")}
- else if(a==="tgl"){const c=t.dataset.col,x=S[c].find(z=>z.id===id);if(x){const n={...x,done:!x.done};if(n.done){hearts();if(!x.rew){n.rew=1;earn(c==="places"?30:20)}}save(c,n)}}
+ else if(a==="tgl"){const c=t.dataset.col,x=S[c].find(z=>z.id===id);if(x){const n={...x,done:!x.done};if(n.done)hearts();save(c,n)}}
  else if(a==="delL")confirmSheet("Запись будет удалена.",()=>del(t.dataset.col,id));
  else if(a==="delW")confirmSheet("Желание и все комментарии к нему будут удалены.",()=>del("wishes",id));
  else if(a==="delM")confirmSheet("Воспоминание будет удалено.",()=>del("memories",id));
 });
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.a==="prog"){const v=t.value,b=$("#pv_"+t.dataset.id);b.textContent=v+"%";const bar=t.closest(".wish").querySelector(".bar i");if(bar)bar.style.width=v+"%"}});
-document.addEventListener("change",e=>{const t=e.target;if(t.id==="f_img")return pickImg(t);if(t.dataset&&t.dataset.a==="prog"){const w=S.wishes.find(x=>x.id===t.dataset.id);if(w){const v=+t.value,o={...w,prog:v,done:v===100};if(v===100){hearts();if(!w.rew){o.rew=1;earn(50)}}open[w.id]=true;save("wishes",o)}}});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="f_img")return pickImg(t);if(t.dataset&&t.dataset.a==="prog"){const w=S.wishes.find(x=>x.id===t.dataset.id);if(w){const v=+t.value,o={...w,prog:v,done:v===100};if(v===100)hearts();open[w.id]=true;save("wishes",o)}}});
 (async()=>{try{if(!(new URLSearchParams(location.search).get("tgInitData")||window.Telegram?.WebApp?.initData)){toast("Откройте карту через Telegram");return}await sub()}catch(e){toast("Не удалось загрузить карту: "+e.message)}})();
 render();
 
