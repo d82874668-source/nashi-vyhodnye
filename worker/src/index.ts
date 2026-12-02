@@ -304,9 +304,18 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "GET" && path === "/invite") { const p: any = await db.prepare("SELECT code FROM pairs WHERE id=?").bind(pairOf(u)).first(); return json({ code: p.code, link: `https://t.me/${env.BOT_USERNAME}?start=${p.code}` }); }
   if (m === "POST" && (g = path.match(/^\/join\/(\w+)$/))) {
-    const p: any = await db.prepare("SELECT id FROM pairs WHERE code=?").bind(g[1]).first(); if (!p) throw new HttpErr(404, "Приглашение не найдено");
-    const n: any = await db.prepare("SELECT COUNT(*) n FROM users WHERE pair_id=?").bind(p.id).first(); if (n.n >= 2) throw new HttpErr(409, "В паре уже двое");
-    await db.prepare("UPDATE users SET pair_id=? WHERE tg_id=?").bind(p.id, u.tg_id).run(); return json({ ok: true });
+    const p: any = await db.prepare("SELECT id FROM pairs WHERE code=?").bind(g[1]).first();
+    if (!p) throw new HttpErr(404, "Приглашение не найдено");
+    // Join atomically: do not move an existing member out of another pair,
+    // and do not let two concurrent requests exceed the two-person limit.
+    const joined = await db.prepare("UPDATE users SET pair_id=? WHERE tg_id=? AND (pair_id=? OR (pair_id IS NULL AND (SELECT COUNT(*) FROM users WHERE pair_id=?)<2))")
+      .bind(p.id, u.tg_id, p.id, p.id).run();
+    if (!joined.meta.changes) {
+      const current: any = await db.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(u.tg_id).first();
+      if (current?.pair_id && Number(current.pair_id) !== Number(p.id)) throw new HttpErr(409, "Вы уже состоите в другой паре. Сначала отвяжите текущую пару через поддержку.");
+      throw new HttpErr(409, "В паре уже двое. Приглашение больше не может быть использовано.");
+    }
+    return json({ ok: true });
   }
   if (m === "GET" && path === "/calendar") {
     const p: any = await db.prepare("SELECT start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
