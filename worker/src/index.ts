@@ -696,7 +696,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           if (items.length) cleanDays.push({ date, items });
         }
         if (!cleanDays.length) throw new Error("AI plan did not contain verifiable places");
-        for (let i = 0; i < cleanDays.length; i++) cleanDays[i] = optimizeDayRoute(cleanDays[i], { lat: pair.lat, lon: pair.lon });
+        for (let i = 0; i < cleanDays.length; i++) cleanDays[i] = optimizeDayRoute(cleanDays[i], { lat: c.lat, lon: c.lon });
         const summaryByDate = cleanDays.map(day => { const weekday = dateWeekday(day.date); const forecast = restForecast.find((item: any) => item.day === day.date); const weatherText = forecast ? forecast.description + (forecast.rainMm > 0.2 ? ", возможен дождь" : "") : "прогноз недоступен"; const outdoor = day.items.some((item: any) => outdoorCategories.has(item.category)); return weekday.charAt(0).toLocaleUpperCase("ru") + weekday.slice(1) + " " + day.date + ": " + weatherText + ". " + (outdoor ? "Есть подходящие варианты на улице." : "Подобраны варианты в помещениях."); }).join(" ");
         const text = [summaryByDate, ...cleanDays.map(day =>
           day.date + "\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\n")
@@ -747,7 +747,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         fallbackExperienceCounts.set(family, (fallbackExperienceCounts.get(family) || 0) + 1);
         items.push({ time: fallbackTime, place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
       }
-      if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: pair.lat, lon: pair.lon }));
+      if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: c.lat, lon: c.lon }));
     }
     if (fallbackDays.length) {
       const fallbackText = "ИИ-сервис временно не ответил, поэтому собрал проверенный запасной вариант без выдуманных мест. Часы работы и условия посещения лучше уточнить заранее.\n\n" + fallbackDays.map(day => day.date + "\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\n")).join("\n\n");
