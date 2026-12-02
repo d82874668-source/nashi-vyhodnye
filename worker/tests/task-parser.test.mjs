@@ -110,3 +110,24 @@ test("recognizes date-prefixed action tasks without a reminder cue", () => {
   assert.equal(isTaskIntent("Послезавтра записаться к врачу"), true);
   assert.equal(isTaskIntent("Куда сходить завтра вечером?"), false);
 });
+
+test("captures natural couple decisions without creating calendar events", () => {
+  assert.deepEqual(
+    extractCouplePreference("Мы решили поехать в Шеки в субботу"),
+    { kind: "decision", value: "поехать в Шеки в субботу" }
+  );
+});
+
+test("captures a simple shared outing budget", () => {
+  assert.deepEqual(
+    extractCouplePreference("До 50 манат на двоих"),
+    { kind: "budget", value: "до 50 манат на двоих" }
+  );
+});
+
+test("captures softer exclusions", () => {
+  assert.deepEqual(
+    extractCouplePreference("Давай без шумных клубов"),
+    { kind: "avoid", value: "шумных клубов" }
+  );
+});
