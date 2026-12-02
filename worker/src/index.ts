@@ -619,9 +619,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     return json({ok:true});
   }
   if (m === "DELETE" && (g=path.match(/^\/polls\/(\d+)$/))) {
+    const owned:any=await db.prepare("SELECT id FROM couple_polls WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).first();
+    if(!owned)throw new HttpErr(404,"Опрос не найден");
     await db.prepare("DELETE FROM couple_poll_votes WHERE poll_id=?").bind(Number(g[1])).run();
-    const result=await db.prepare("DELETE FROM couple_polls WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
-    if(!result.meta.changes)throw new HttpErr(404,"Опрос не найден");
+    await db.prepare("DELETE FROM couple_polls WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
     return json({ok:true});
   }
   if (m === "GET" && path === "/checklist") return json((await db.prepare("SELECT * FROM trip_checklist WHERE pair_id=? ORDER BY completed ASC,id DESC").bind(pairOf(u)).all()).results);
