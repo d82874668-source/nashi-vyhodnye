@@ -1,6 +1,11 @@
 name: Deploy to Cloudflare
 permissions:
   contents: write
+
+# Prevent overlapping Cloudflare deployments from push + manual dispatch.
+concurrency:
+  group: nashi-vyhodnye-deploy-${{ github.ref }}
+  cancel-in-progress: false
 on:
   push:
     branches: [main]
