@@ -455,7 +455,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     }
     const ctx = { город: pair.city || "не указан", даты_выходных: scheduledRestDays, дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: lowRated, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
-    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только на даты из дни_для_улицы_по_почасовому_прогнозу. В остальные даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай предпочтения, оценки, бюджет и посещённые места. Не ставь бары и клубы утром или днём.";
+    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\n\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только на даты из дни_для_улицы_по_почасовому_прогнозу. В остальные даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай предпочтения, оценки, бюджет и посещённые места. Не ставь бары и клубы утром или днём.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: (timeoutMs: number) => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async (timeoutMs) => {
@@ -504,8 +504,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         }
         if (!cleanDays.length) throw new Error("AI plan did not contain verifiable places");
         const text = [String(parsed.summary || "Подборка составлена по прогнозу и доступным местам."), ...cleanDays.map(day =>
-          day.date + "\\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\\n")
-        )].join("\\n\\n");
+          day.date + "\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\n")
+        )].join("\n\n");
         await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: provider.name });
         return json({ source: provider.name, weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), plan: cleanDays, text });
       } catch (e) {
@@ -513,8 +513,28 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         console.warn("AI provider failed:", provider.name, e);
       }
     }
+    // Deterministic fallback: still return a useful, verified shortlist if every AI provider times out.
+    const fallbackDays: any[] = [];
+    const usedFallbackCategories = new Set<string>();
+    for (const day of scheduledRestDays) {
+      const items: any[] = [];
+      for (const venue of found) {
+        if (items.length >= 3) break;
+        if (usedFallbackCategories.has(venue.category)) continue;
+        if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day)) continue;
+        if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)) continue;
+        usedFallbackCategories.add(venue.category);
+        items.push({ time: items.length === 0 ? "День" : items.length === 1 ? "После обеда" : "Вечер", place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours });
+      }
+      if (items.length) fallbackDays.push({ date: day, items });
+    }
+    if (fallbackDays.length) {
+      const fallbackText = "ИИ-сервис временно не ответил, поэтому собрал проверенный запасной вариант без выдуманных мест. Часы работы и условия посещения лучше уточнить заранее.\\n\\n" + fallbackDays.map(day => day.date + "\\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\\n")).join("\\n\\n");
+      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules_fallback", ok: true });
+      return json({ source: "rules_fallback", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), plan: fallbackDays, text: fallbackText });
+    }
     await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules", ok: false, error: "Все ИИ-провайдеры недоступны" });
-    return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
+    return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом, но не удалось составить план. Попробуйте обновить подборку позже." });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       console.error("AI planner failed before response:", e);
@@ -1186,7 +1206,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await tgChatAction(env, msg.chat.id, "typing");
     const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
     console.info("Couple group assistant completed", { duration_ms: Date.now() - startedAt });
-    await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
+    await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\n\n"+answer : answer,msg.message_id);
   } catch(error) {
     await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
     console.error("Couple group assistant failed",error);
@@ -1247,7 +1267,7 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     await tgChatAction(env, Number(msg.chat.id), "typing");
     const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), question.slice(0, 1500));
     console.info("Private assistant completed", { duration_ms: Date.now() - startedAt, voice: isVoice });
-    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\\n\\n" : "") + answer);
+    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
   } catch (error) {
     // Release the update lock if an unexpected database/runtime error interrupted processing.
     await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
