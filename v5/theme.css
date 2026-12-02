@@ -594,3 +594,15 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .modal-card{width:100%;max-height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));padding:22px 17px calc(18px + env(safe-area-inset-bottom));border-radius:20px 20px 16px 16px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
  .modal-card input,.modal-card select,.modal-card textarea{font-size:16px;}
 }
+
+/* Bottom navigation: comfortable thumb targets and device safe-area support. */
+@media(max-width:650px){
+ .bottom-nav{bottom:7px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));gap:2px;}
+ .nav-item{display:flex;flex:1 1 0;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:48px;padding:3px 1px;border-radius:12px;line-height:1.15;white-space:nowrap;}
+ .nav-item span{width:36px;height:30px;flex:0 0 30px;font-size:19px;}
+}
+@media(max-width:370px){
+ .bottom-nav{padding-left:5px;padding-right:5px;}
+ .nav-item{font-size:7px;}
+ .nav-item span{width:32px;}
+}
