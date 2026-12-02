@@ -343,9 +343,14 @@ function relationshipAnniversary(start){
 function relationshipDateCacheKey(pair){return pair?.id?'nashi-relationship-start-v1-'+pair.id:null}
 function restoreRelationshipDate(pair){
  if(!pair)return;
+ const key=relationshipDateCacheKey(pair);
+ const hasServerField=Object.prototype.hasOwnProperty.call(pair,'relationship_start_date')||Object.prototype.hasOwnProperty.call(pair,'relationshipStartDate');
  const current=pair.relationship_start_date||pair.relationshipStartDate||'';
- if(current)return;
- const key=relationshipDateCacheKey(pair);if(!key)return;
+ if(hasServerField){
+  try{if(key){if(/^\d{4}-\d{2}-\d{2}$/.test(current))localStorage.setItem(key,current);else localStorage.removeItem(key)}}catch{}
+  return;
+ }
+ if(!key)return;
  try{const cached=localStorage.getItem(key);if(/^\d{4}-\d{2}-\d{2}$/.test(cached||''))pair.relationship_start_date=cached}catch{}
 }
 function renderRelationshipStory(){
@@ -361,14 +366,14 @@ function renderRelationshipStory(){
 }
 function openRelationshipDateForm(){
  if(!requireTelegram())return;
- const current=state.pair?.relationship_start_date||'';
+ const current=state.pair?.relationship_start_date||state.pair?.relationshipStartDate||'';
  overlay('<span class="eyebrow">ВАША ОБЩАЯ ИСТОРИЯ</span><h2>Когда начались отношения?</h2><p>Эта дата будет общей для вас обоих. Её можно будет изменить позже.</p><form id="relationshipDateForm" class="modal-form"><label>Дата начала отношений<input id="relationshipStartDate" type="date" required max="'+iso(today())+'" value="'+esc(current)+'"></label><button class="primary-btn" type="submit">Сохранить дату</button></form>');
  $('#relationshipDateForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{const value=$('#relationshipStartDate').value;await api('/relationship-start-date',{method:'PUT',body:JSON.stringify({start_date:value})});state.pair.relationship_start_date=value;try{const key=relationshipDateCacheKey(state.pair);if(key)localStorage.setItem(key,value)}catch{}closeModal();renderRelationshipStory();toast('Дата вашей истории сохранена для вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
 }
 function openStoryBook(){
  const all=buildTimeline().filter(x=>x.type!=='plan'||x.status==='План выбрали оба');
  const events=all.slice(0,40).sort((a,b)=>String(a.sort||'').localeCompare(String(b.sort||'')));
- const start=state.pair?.relationship_start_date,photos=events.filter(x=>x.photo).length;
+ const start=state.pair?.relationship_start_date||state.pair?.relationshipStartDate,photos=events.filter(x=>x.photo).length;
  const yearOf=x=>{const raw=String(x.date||'');if(/^\d{4}/.test(raw))return raw.slice(0,4);const d=new Date(raw);return Number.isNaN(d.getTime())?'Без даты':String(d.getFullYear())};
  const groups={};events.forEach(x=>(groups[yearOf(x)]??=[]).push(x));
  const typeNames={memory:'Воспоминание',plan:'Общий план',place:'Место',date:'Важная дата',wish:'Исполненная мечта'};
