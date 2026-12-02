@@ -592,6 +592,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         const byName = new Map(found.map(x => [normalizePlaceName(x.name), x]));
         const cleanDays: any[] = [];
         const globalLimitedCategories = new Set<string>();
+        // Keep the whole multi-day plan varied: do not repeat an activity category on another date.
+        const globalPlanCategories = new Set<string>();
         const nightlifeCategories = new Set(["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"]);
         const addVenue = (venue: any, time: string, reason: string) => ({
           time, place: venue.name, category: venue.category, reason: reason.slice(0, 180),
@@ -605,11 +607,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           const items: any[] = [], dayCategories = new Set<string>();
           for (const item of (Array.isArray(sourceDay?.items) ? sourceDay.items : [])) {
             const venue = byName.get(normalizePlaceName(item.place));
-            if (!venue || venue.category !== item.category || dayCategories.has(venue.category)) continue;
+            if (!venue || venue.category !== item.category || dayCategories.has(venue.category) || globalPlanCategories.has(venue.category)) continue;
             if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date)) continue;
             if (nightlifeCategories.has(venue.category) && !/вечер/i.test(String(item.time))) continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
             dayCategories.add(venue.category);
+            globalPlanCategories.add(venue.category);
             if (["cafe","restaurant"].includes(venue.category)) globalLimitedCategories.add(venue.category);
             items.push(addVenue(venue, String(item.time || "В течение дня"), String(item.reason || "Подходит под ваши предпочтения и условия погоды.")));
             if (items.length >= 3) break;
@@ -618,12 +621,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           const usedDayParts = new Set<string>(items.map((item: any) => /утр/i.test(item.time) ? "Утро" : /день|после обеда/i.test(item.time) ? "День" : /веч|ноч/i.test(item.time) ? "Вечер" : ""));
           for (const venue of found) {
             if (items.length >= 3) break;
-            if (dayCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
+            if (dayCategories.has(venue.category) || globalPlanCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
             if (nightlifeCategories.has(venue.category) && usedDayParts.has("Вечер")) continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
             const time = dayPartTimes.find(part => !usedDayParts.has(part));
             if (!time) break;
             dayCategories.add(venue.category);
+            globalPlanCategories.add(venue.category);
             usedDayParts.add(time);
             if (["cafe","restaurant"].includes(venue.category)) globalLimitedCategories.add(venue.category);
             items.push(addVenue(venue, time, "Дополнительная идея из реального каталога мест, подобранная с учётом погоды и ваших предпочтений."));
