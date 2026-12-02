@@ -72,7 +72,20 @@ $('#weatherUpdated').textContent='Обновлено: '+new Date().toLocaleTimeS
 
 function coords(){return new Promise(resolve=>{if(!navigator.geolocation)return resolve(null);navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude}),()=>resolve(null),{enableHighAccuracy:false,timeout:7000,maximumAge:600000})})}
 function onboarding(joinCode){overlay('<span class="eyebrow">НАЧНЁМ С ПРОСТОГО</span><h2>Создайте ваше общее пространство</h2><p>Укажите город и дату начала графика 2/2. Затем отправьте приглашение второй половинке.</p><form id="pairForm" class="modal-form"><label>Город<input id="pairCity" required maxlength="80" placeholder="Например, Баку"></label><label>Первый день графика — начало двух рабочих<input id="pairStart" type="date" required value="'+iso(today())+'"></label><button class="primary-btn" type="submit">Создать пространство <span>↗</span></button></form><button class="quiet-btn" id="locateBtn">Определить моё местоположение</button><p class="fine-print">Геолокация нужна, чтобы показывать погоду и реальные места рядом. Можно добавить её позже.</p>');$('#locateBtn').onclick=async()=>{const c=await coords();if(c){state.coords=c;toast('Местоположение определено')}else toast('Не удалось получить геолокацию — разрешите доступ в браузере')};$('#pairForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;setBusy(b,true);try{const c=state.coords||await coords();await api('/pair',{method:'POST',body:JSON.stringify({city:$('#pairCity').value.trim(),start_date:$('#pairStart').value,lat:c?.lat??null,lon:c?.lon??null})});closeModal();await boot()}catch(err){toast(err.message)}finally{setBusy(b,false)}}}
-function renderNext(){if(!state.pair)return;const off=nextOff();$('#nextDayTitle').textContent=off.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});$('#nextDayText').textContent=sameDay(off,today())?'Сегодня у вас выходной. Самое время придумать что-нибудь приятное.':'До совместного выходного можно спокойно подготовить планы.'}
+function renderNext(){
+ if(!state.pair)return;
+ const start=new Date(today().getFullYear(),today().getMonth(),today().getDate());let run=[],best=null;
+ for(let i=0;i<120;i++){
+  const d=new Date(start);d.setDate(start.getDate()+i);const kind=typeOf(d);
+  if(kind==='rest'||kind==='vacation')run.push(new Date(d));
+  else{if(run.length>=2){best=run;break}run=[]}
+ }
+ if(!best&&run.length>=2)best=run;
+ const first=best?.[0]||nextOff(),last=best?.[best.length-1]||first;
+ const fmt=d=>d.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+ $('#nextDayTitle').textContent=best?(first.getMonth()===last.getMonth()?fmt(first)+' — '+last.getDate()+' '+last.toLocaleDateString('ru-RU',{month:'long'}):fmt(first)+' — '+fmt(last)):first.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+ $('#nextDayText').textContent=best?'Ближайшее свободное окно: '+best.length+' '+(best.length<5?'дня':'дней')+' подряд. Можно планировать поездку или отдых.':sameDay(first,today())?'Сегодня у вас выходной. Самое время придумать что-нибудь приятное.':'Ближайший свободный день — хороший повод придумать что-нибудь приятное.';
+}
 function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const start=parse(cycleStart());const diff=Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
 async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=120')}
