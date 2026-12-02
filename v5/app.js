@@ -648,6 +648,7 @@ function initCompactSections(){
  const root=document.querySelector('main');if(!root)return;
  const sections=[...root.querySelectorAll(':scope > section.section, :scope > section.planner-section')];
  const controls=[];
+ const stateKey=id=>'nashi-section-v2-'+id;
  const readState=key=>{try{return localStorage.getItem(key)}catch{return null}};
  const writeState=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
  const makeToggle=(className,label)=>{
@@ -665,43 +666,42 @@ function initCompactSections(){
   item.button.setAttribute('aria-expanded',String(open));
   item.button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
   item.button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
-  if(persist)writeState('nashi-section-'+item.element.id,open?'open':'closed');
+  if(persist)writeState(stateKey(item.element.id),open?'open':'closed');
   updateGlobal();
  };
- sections.forEach((element,index)=>{
+ sections.forEach(element=>{
   const isPlanner=element.classList.contains('planner-section');
   const heading=element.querySelector(isPlanner?':scope > .planner-top':':scope > .section-head');
   if(!heading)return;
-  const button=makeToggle('section-collapse-toggle', 'Развернуть');
-  button.setAttribute('aria-label','Развернуть раздел');
-  heading.append(button);
+  const button=makeToggle('section-collapse-toggle','Свернуть');
+  button.setAttribute('aria-label','Свернуть раздел');
+  // Keep the weather refresh control anchored at the far right of its header.
+  if(element.id==='weather-section')heading.firstElementChild?.append(button);
+  else heading.append(button);
   const item={element,button};
   controls.push(item);
-  button.addEventListener('click',()=>{
-   const open=element.classList.contains('is-collapsed');
-   setSection(item,open);
-   button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
-  });
-  const saved=readState('nashi-section-'+element.id);
-  setSection(item,saved==='open',false);
+  button.addEventListener('click',()=>setSection(item,element.classList.contains('is-collapsed')));
+  // Start expanded after this layout update; only an explicit v2 choice may collapse it.
+  const saved=readState(stateKey(element.id));
+  setSection(item,saved!=='closed',false);
  });
  const globalBar=document.createElement('div');globalBar.className='compact-controls';
- const globalButton=makeToggle('compact-global-toggle','Развернуть все разделы');
- globalButton.setAttribute('aria-expanded','false');
+ const globalButton=makeToggle('compact-global-toggle','Свернуть все разделы');
+ globalButton.setAttribute('aria-expanded','true');
  globalBar.append(globalButton);
  root.insertBefore(globalBar,sections[0]||null);
  globalButton.addEventListener('click',()=>{
   const open=controls.some(x=>x.element.classList.contains('is-collapsed'));
   controls.forEach(item=>setSection(item,open));
  });
- // Keep the inner shared-space panels compact too.
+ // Shared-space subsections also start expanded; users can collapse them manually.
  ['pollsPanel','tripChecklistPanel'].forEach(id=>{
   const panel=document.getElementById(id),heading=panel?.querySelector('.couple-feature-head');
   if(!panel||!heading)return;
-  const button=makeToggle('feature-collapse-toggle','Развернуть');
-  button.setAttribute('aria-label','Развернуть подраздел');
+  const button=makeToggle('feature-collapse-toggle','Свернуть');
+  button.setAttribute('aria-label','Свернуть подраздел');
   heading.append(button);
-  const key='nashi-feature-'+id,saved=readState(key);
+  const key='nashi-feature-v2-'+id;
   const setOpen=open=>{
    panel.classList.toggle('feature-collapsed',!open);
    button.setAttribute('aria-expanded',String(open));
@@ -709,11 +709,17 @@ function initCompactSections(){
    button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' подраздел');
    writeState(key,open?'open':'closed');
   };
-  setOpen(saved==='open');
+  let saved=null;try{saved=localStorage.getItem(key)}catch{}
+  setOpen(saved!=='closed');
   button.addEventListener('click',()=>setOpen(panel.classList.contains('feature-collapsed')));
  });
- // Browsers can restore a previously expanded <details> after refresh; start closed.
- document.querySelectorAll('.important-dates-panel').forEach(details=>{details.open=false;details.removeAttribute('open')});
+ // Important dates are visible by default; remember only an explicit user collapse.
+ const details=document.querySelector('.important-dates-panel');
+ if(details){
+  let saved=null;try{saved=localStorage.getItem('nashi-important-dates-v2')}catch{}
+  details.open=saved!=='closed';
+  details.addEventListener('toggle',()=>{try{localStorage.setItem('nashi-important-dates-v2',details.open?'open':'closed')}catch{}});
+ }
  updateGlobal();
 }
 
