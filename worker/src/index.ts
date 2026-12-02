@@ -431,19 +431,19 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "POST" && path === "/notes") {
     const title = str(body.title, 160, true);
     const local = str(body.due_local, 16, true);
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) throw new HttpErr(400, "Укажите корректные дату и время");
+    if (local.length !== 16 || local[4] !== "-" || local[7] !== "-" || local[10] !== "T" || local[13] !== ":") throw new HttpErr(400, "Укажите корректные дату и время");
     const dueAt = Math.floor(Date.parse(local + ":00+04:00") / 1000);
     if (!Number.isFinite(dueAt) || dueAt <= Math.floor(Date.now()/1000) || dueAt > Math.floor(Date.now()/1000) + 366*86400) throw new HttpErr(400, "Выберите время в будущем, не дальше чем на год");
     const result = await db.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(pairOf(u),title,dueAt,u.tg_id).run();
     return json({ok:true,id:result.meta.last_row_id});
   }
-  if (m === "PUT" && (g = path.match(/^\/notes\/(\d+)$/))) {
-    const result = await db.prepare("UPDATE notes SET completed=? WHERE id=? AND pair_id=?").bind(body.completed ? 1 : 0,Number(g[1]),pairOf(u)).run();
+  if (m === "PUT" && path.startsWith("/notes/") && Number.isSafeInteger(Number(path.slice(7))) && Number(path.slice(7)) > 0) {
+    const result = await db.prepare("UPDATE notes SET completed=? WHERE id=? AND pair_id=?").bind(body.completed ? 1 : 0,Number(path.slice(7)),pairOf(u)).run();
     if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
     return json({ok:true});
   }
-  if (m === "DELETE" && (g = path.match(/^\/notes\/(\d+)$/))) {
-    const result = await db.prepare("DELETE FROM notes WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+  if (m === "DELETE" && path.startsWith("/notes/") && Number.isSafeInteger(Number(path.slice(7))) && Number(path.slice(7)) > 0) {
+    const result = await db.prepare("DELETE FROM notes WHERE id=? AND pair_id=?").bind(Number(path.slice(7)),pairOf(u)).run();
     if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
     return json({ok:true});
   }
