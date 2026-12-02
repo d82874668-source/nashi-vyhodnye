@@ -501,6 +501,7 @@ export default {
         content = content.replace("</head>", '<link rel="icon" type="image/webp" href="/avatar.webp"><link rel="apple-touch-icon" href="/avatar.webp"><style>.brand-avatar{display:block;width:42px;height:42px;flex:0 0 42px;object-fit:cover;border-radius:50%;box-shadow:0 2px 10px rgba(38,55,47,.12)}@media(max-width:650px){.brand-avatar{width:38px;height:38px;flex-basis:38px}}</style></head>');
       }
       return new Response(content, { headers: { "Content-Type": file === "html" || file === "wishmap" ? "text/html; charset=utf-8" : file === "css" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8", "Cache-Control": "no-cache" } });
+    }
     return env.ASSETS.fetch(req);
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(reminders(env)); },
