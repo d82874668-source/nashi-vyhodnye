@@ -1351,6 +1351,61 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   return "Я сейчас не могу подключиться к ИИ-сервису. Попробуйте чуть позже — ваши планы и данные не потерялись.";
 }
 
+function groupMenuMarkup(env: Env) {
+  const botUrl = "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "");
+  return { inline_keyboard: [
+    [{ text: "✨ Подобрать идею", callback_data: "gmenu:ideas" }, { text: "📅 Общие планы", callback_data: "gmenu:plans" }],
+    [{ text: "Открыть приложение", url: botUrl }, { text: "Помощь", callback_data: "gmenu:help" }]
+  ] };
+}
+
+function groupMenuText() {
+  return "Наши выходные — общее меню беседы\n\nВыберите действие: я помогу придумать совместный выходной, покажу ближайшие планы или открою приложение. Для вопросов в свободной форме упоминайте меня через @username или отвечайте на мои сообщения.";
+}
+
+async function tgAnswerCallback(env: Env, callbackId: string, text?: string) {
+  try {
+    await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/answerCallbackQuery`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callbackId, ...(text ? { text: text.slice(0, 180), show_alert: false } : {}) })
+    });
+  } catch (error) { console.warn("Telegram callback acknowledgement failed", error); }
+}
+
+async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
+  const data = String(query?.data || "");
+  const chat = query?.message?.chat;
+  const actor = Number(query?.from?.id || 0);
+  if (!/^gmenu:(ideas|plans|help)$/.test(data) || !chat || chat.type === "private" || !actor) return false;
+  const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(chat.id)).first();
+  if (!binding) { await tgAnswerCallback(env, String(query.id), "Сначала подключите чат командой /linkchat."); return true; }
+  const member: any = await env.DB.prepare("SELECT tg_id,name FROM users WHERE tg_id=? AND pair_id=?").bind(actor, Number(binding.pair_id)).first();
+  if (!member) { await tgAnswerCallback(env, String(query.id), "Эта кнопка доступна участникам подключённой пары."); return true; }
+  await tgAnswerCallback(env, String(query.id));
+  if (data === "gmenu:help") {
+    await tgSend(env, Number(chat.id), "Как пользоваться ботом:\n• Нажмите «Подобрать идею» в меню.\n• Чтобы задать свой вопрос, упомяните @"+env.BOT_USERNAME+" или ответьте на сообщение бота.\n• Задачи с датой и временем можно написать обычным текстом — я сохраню их в общие заметки.\n• Полный календарь, настройки и совместное планирование доступны в приложении через кнопку «Открыть приложение».");
+    return true;
+  }
+  if (data === "gmenu:plans") {
+    const today = iso(todayN());
+    const rows: any[] = (await env.DB.prepare("SELECT day,title,note,status FROM plans WHERE pair_id=? AND day>=? ORDER BY day LIMIT 8").bind(Number(binding.pair_id), today).all()).results;
+    const message = rows.length
+      ? "Ближайшие общие планы:\n\n" + rows.map(row => "• " + row.day + " — " + String(row.title || row.note || "План без названия").slice(0, 180) + (row.status ? " (" + row.status + ")" : "")).join("\n")
+      : "Пока нет ближайших планов. Нажмите «Открыть приложение», чтобы выбрать дату и составить программу выходного.";
+    await tgSend(env, Number(chat.id), message, { inline_keyboard: [[{ text: "Открыть приложение", url: "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "") }]] });
+    return true;
+  }
+  try {
+    const question = "Предложи одну конкретную интересную идею совместного выходного для нашей пары. Учитывай город, сохранённые предпочтения и бюджет из общего пространства. Ответь кратко, с практическими деталями и без выдуманных адресов или цен.";
+    const answer = await chatAssistantReply(env, Number(chat.id), Number(binding.pair_id), actor, String(query.from.first_name || member.name || "Участник").slice(0, 80), question);
+    await tgChatSend(env, Number(chat.id), answer, Number(query.message?.message_id || 0) || undefined);
+  } catch (error) {
+    console.error("Group menu idea failed", error);
+    await tgSend(env, Number(chat.id), "Не получилось подобрать идею прямо сейчас. Попробуйте ещё раз или задайте вопрос, упомянув бота.");
+  }
+  return true;
+}
+
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
   const voice = msg?.voice;
@@ -1385,7 +1440,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
       }
       return true;
     }
-    await tgChatSend(env,msg.chat.id,"Готово! Наш чат подключён к вашему общему пространству. Теперь упоминайте @"+env.BOT_USERNAME+" или отвечайте на мои сообщения — я буду помогать с идеями, выходными и вашими общими планами. ❤️");
+    await tgSend(env, Number(msg.chat.id), "Готово! Наш чат подключён к вашему общему пространству. Теперь введите /menu — появится общее меню с кнопками. Упоминайте @"+env.BOT_USERNAME+" или отвечайте на мои сообщения, чтобы общаться со мной.", groupMenuMarkup(env));
     return true;
   }
   const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(msg.chat.id)).first();
@@ -1394,6 +1449,10 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   if (!member) return false;
   // Keep the group-message idempotency table bounded, just like private-message processing.
   await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
+  if (/^\/(menu|start)(?:@\w+)?\s*$/i.test(text)) {
+    await tgSend(env, Number(msg.chat.id), groupMenuText().replace("@username", "@"+env.BOT_USERNAME), groupMenuMarkup(env));
+    return true;
+  }
   const username = String(env.BOT_USERNAME || "").toLowerCase();
   const mention = !!username && text.toLowerCase().includes("@"+username);
   const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
@@ -1540,6 +1599,7 @@ async function webhook(req: Request, env: Env) {
     return new Response(tooLarge ? "payload too large" : "invalid update", { status: tooLarge ? 413 : 400 });
   }
   const msg = upd.message;
+  if (upd.callback_query && await handleGroupMenuCallback(env, upd.callback_query)) return new Response("ok");
   if (msg?.text === "/linkchat" && msg.chat?.type === "private") {
     const linked = await createChatLinkCode(env,Number(msg.from?.id));
     if (!linked) { await tgSend(env,msg.chat.id,"Сначала откройте приложение «Наши выходные» и подключитесь к своей паре. После этого я смогу связать общий чат."); return new Response("ok"); }
