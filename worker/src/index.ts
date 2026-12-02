@@ -1231,7 +1231,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     db.prepare("SELECT title,due_at,completed FROM notes WHERE pair_id=? AND completed=0 ORDER BY due_at LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,place,day,rating,comment FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 12").bind(pairId).all(),
-    db.prepare("SELECT cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? ORDER BY cm.id DESC LIMIT 10").bind(String(chatId)).all(),
+    db.prepare("SELECT cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? ORDER BY cm.id DESC LIMIT 24").bind(String(chatId)).all(),
     db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
     db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
     db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost,created_at FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
@@ -1355,7 +1355,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Ты — Катюша, дружелюбный AI-помощник пары в Telegram-чате проекта «Наши выходные».",
     "Отвечай по-русски, тепло, естественно, с лёгким юмором и без навязчивой романтики. Не изображай реального человека.",
     "Ты общаешься с парой. Учитывай имя автора текущего сообщения и общий контекст, но не приписывай одному партнёру слова другого.",
-    "В связанном общем чате тебе доступна недавняя переписка обоих партнёров. Используй её как рабочий контекст: понимай короткие ответы, местоимения и продолжение уже начатого обсуждения; не переспрашивай то, что уже ясно из сообщений. Если пользователь отвечает на твоё предыдущее сообщение словами «другое», «не то», «ещё варианты», «не подходит» или похожей короткой фразой, это продолжение предыдущего запроса: предложи другие варианты по той же теме, не начинай разговор заново и не повторяй уже предложенное. Учитывай, кто именно написал каждую реплику, но не делай выводов о согласии второго партнёра без его слов. Если в переписке обсуждают дату, бюджет или вариант отдыха, помоги сравнить варианты и сформулировать общий следующий шаг. Не отвечай на сообщения, в которых тебя не спрашивали, — просто используй их контекст, когда к тебе обратятся.",
+    "В связанном общем чате тебе доступна расширенная недавняя переписка обоих партнёров. Используй её как память разговора: отслеживай тему, уже предложенные варианты, ограничения, даты, бюджет, предпочтения и решения; понимай короткие ответы, местоимения и продолжение обсуждения, не переспрашивай то, что уже ясно. Если пользователь пишет «другое», «не то», «ещё варианты», «подешевле», «давай», «согласен», «а если дождь?» или похожую короткую фразу, определи смысл по предыдущим репликам и продолжи именно эту тему. Не повторяй уже предложенные варианты. Учитывай автора каждой реплики, но не приписывай одному партнёру слова другого и не делай выводов о согласии второго без его слов. Если в переписке обсуждают дату, бюджет или вариант отдыха, помоги сравнить варианты и сформулировать общий следующий шаг. Ты можешь сама ненавязчиво подключиться к обсуждению досуга, если система передала тебе сообщение как подходящее для проактивного ответа; не перебивай бытовой и посторонний разговор.",
     "Сначала определи намерение сообщения. Отвечай на прямой вопрос прямо и по существу. Не превращай упоминание дела, человека или проблемы в предложение кафе, кино, зоопарка или прогулки. Рекомендации досуга давай только когда пользователь явно спрашивает, куда сходить, что посетить или чем заняться.",
     "Если пользователь спрашивает о задаче, напоминании или о том, что осталось сделать, сначала проверь open_reminders и недавнюю переписку. Если задача найдена — назови её и точный срок; не предлагай места. Если совпадения нет — честно скажи, что не видишь такой задачи, и уточни детали.",
     "Если пользователь формулирует действие как задачу без даты (например, «нужно решить вопрос с Рокси»), не переходи к рекомендациям досуга: попроси указать день и время для напоминания.",
@@ -1640,10 +1640,20 @@ async function rescheduleRecentNote(env: Env, pairId: number, chatId: string | n
 function isProactiveGroupConversation(text: string): boolean {
   const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
   if (!value || value.length > 700) return false;
-  // Join natural planning talk even when nobody addresses the bot directly.
-  return /\b(?:может|давай(?:те)?|хотелось бы|хочется|неплохо бы|предлагаю|предлагаем|планируем|думаем|есть идея|есть варианты|кто за)\b.{0,100}\b(?:сходить|поехать|погулять|развеяться|отдохнуть|в кино|кино|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|клуб|концерт|выставк|куда-нибудь|куда нибудь|на природу|за город|на выходных|вечером)\b/i.test(value)
+  return /\b(?:может|давай(?:те)?|го|пошли|хотелось бы|хочется|неплохо бы|предлагаю|предлагаем|планируем|думаем|есть идея|есть варианты|кто за|куда-нибудь|куда нибудь|куда-то|куда то)\b.{0,120}\b(?:сходить|поехать|погулять|выбраться|развеяться|отдохнуть|в кино|кино|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|клуб|концерт|выставк|на природу|за город|на выходных|вечером|сегодня|завтра)\b/i.test(value)
     || /\b(?:скучно|не знаем чем заняться|чем заняться|куда бы выбраться|куда-нибудь выбраться|куда нибудь выбраться|хочется куда-то|хочется куда то|что-нибудь интересное|что нибудь интересное)\b/i.test(value)
     || /\b(?:сегодня вечером|завтра вечером|на этих выходных|в ближайшие выходные|после работы)\b.{0,70}\b(?:свободн|встретимся|увидимся|проведем|провести|план|иде|заняться|куда|что делать)\b/i.test(value);
+}
+
+function isContextualGroupFollowup(text: string, history: any[]): boolean {
+  const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+  if (!value || value.length > 180) return false;
+  const shortFollowup = /^(?:а\s+)?(?:давай(?:те)?|го|другое|другой вариант|еще|ещё|еще варианты|ещё варианты|не то|не подходит|подешевле|поближе|подальше|попозже|пораньше|согласен|согласна|я за|мы за|можно|а если|а туда|а там|а сколько|а где|а как|а что насчет|а что насчёт|тогда|ок|окей|хорошо|да|нет)[.!?,\s]*$/i.test(value);
+  if (!shortFollowup) return false;
+  return history.slice(-12).some((entry: any) => {
+    const content = String(entry.content || "").toLocaleLowerCase("ru").replace(/ё/g, "е");
+    return /\b(?:выходн|досуг|куда сходить|куда поехать|погуля|развлеч|кино|фильм|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|концерт|свидани|места рядом|идея отдыха|вариант отдыха)\b/i.test(content);
+  });
 }
 
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
@@ -1710,7 +1720,9 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const noteEditIntent = isNoteRescheduleIntent(text);
   // Answer explicit requests and proactively join natural conversations about shared leisure.
   // Ordinary chatter stays silent; a short cooldown prevents the assistant from dominating the group.
-  const directQuestion = /(?:\?|\bкуда\s+(?:нам\s+)?(?:сходить|поехать)|\bгде\s+(?:нам\s+)?(?:есть|поесть|отдохнуть|погулять)|\bчто\s+(?:нам\s+)?(?:делать|посмотреть|выбрать)|\bкак\s+(?:нам\s+)?(?:добраться|организовать|запланировать)|\bподскажи(?:те)?\b|\bпосоветуй(?:те)?\b|\bпомоги(?:те)?\b|\bмы\s+хотим\s+(?:в|на|куда)|\bхотим\s+(?:в|на)\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text);
+  const recentConversationRows: any[] = (await env.DB.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? AND created_at>=datetime('now','-25 minutes') ORDER BY id DESC LIMIT 16").bind(String(msg.chat.id)).all()).results || [];
+  const contextualFollowup = isContextualGroupFollowup(text, recentConversationRows.reverse());
+  const directQuestion = /(?:\?|\\bкуда\\s+(?:нам\\s+)?(?:сходить|поехать)|\\bгде\\s+(?:нам\\s+)?(?:есть|поесть|отдохнуть|погулять)|\\bчто\\s+(?:нам\\s+)?(?:делать|посмотреть|выбрать)|\\bкак\\s+(?:нам\\s+)?(?:добраться|организовать|запланировать)|\\bподскажи(?:те)?\\b|\\bпосоветуй(?:те)?\\b|\\bпомоги(?:те)?\\b|\\bмы\\s+хотим\\s+(?:в|на|куда)|\\bхотим\\s+(?:в|на)\\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text) || contextualFollowup;
   const proactiveConversation = isProactiveGroupConversation(text);
   if (proactiveConversation && !mention && !repliedToBot && !directQuestion) {
     const recentAssistant: any = await env.DB.prepare("SELECT id FROM chat_messages WHERE chat_id=? AND role='assistant' AND created_at>=datetime('now','-4 minutes') ORDER BY id DESC LIMIT 1").bind(String(msg.chat.id)).first();
