@@ -482,7 +482,6 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     }
     await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules", ok: false, error: "Все ИИ-провайдеры недоступны" });
     return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
-  }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       console.error("AI planner failed before response:", e);
