@@ -982,3 +982,76 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .section-collapse-toggle .collapse-label,.feature-collapse-toggle .collapse-label{display:none}
  .section-collapse-toggle .collapse-symbol,.feature-collapse-toggle .collapse-symbol{font-size:19px;width:18px;height:18px}
 }
+
+
+/* Mobile readability and navigation refinement */
+.bottom-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;gap:2px;padding:7px 8px calc(7px + env(safe-area-inset-bottom))}
+.nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:48px;padding:3px 2px;border:0;background:transparent;color:var(--muted);font:600 10px/1.1 Manrope,sans-serif;white-space:nowrap}
+.nav-item span{width:30px;height:26px;display:grid;place-items:center;border-radius:9px;font-size:19px;line-height:1}
+.nav-item small{display:block;font-size:9px;line-height:1.1;color:inherit}
+.nav-item.active{color:var(--deep)}
+.nav-item.active span{background:var(--sage);color:var(--deep)}
+@media(max-width:420px){.bottom-nav{width:calc(100% - 14px);bottom:max(5px,env(safe-area-inset-bottom));padding:5px 5px calc(5px + env(safe-area-inset-bottom));border-radius:15px}.nav-item{min-height:46px;font-size:9px}.nav-item span{height:24px;font-size:18px}.nav-item small{font-size:8px}}
+.more-nav-hint{margin:0 0 14px;color:var(--muted);font-size:12px;line-height:1.5}
+.more-nav-list{display:grid;gap:8px}
+.more-nav-option{display:grid;grid-template-columns:34px minmax(0,1fr) 18px;align-items:center;gap:10px;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left}
+.more-nav-option>span:first-child{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--sage);color:var(--deep);font-size:18px}
+.more-nav-option>span:nth-child(2){display:grid;gap:3px}
+.more-nav-option strong{font-size:12px}
+.more-nav-option small{font-size:10px;color:var(--muted)}
+.more-nav-option>b{color:var(--accent)}
+/* A month gets the full mobile width so the day number and short status stay legible. */
+@media(max-width:650px){
+ .multi-month{grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:14px}
+ .mini-month{padding:11px 10px}
+ .mini-month-title{font-size:12px;margin-bottom:9px}
+ .mini-month-grid{gap:4px}
+ .mini-weekday{height:19px;font-size:9px}
+ .mini-day-spacer{height:38px}
+ .mini-day{height:38px;gap:3px;border-radius:8px;font-size:11px}
+ .mini-day small{font-size:8px;line-height:1.1;letter-spacing:0}
+ .mini-calendar-legend{gap:8px 12px}
+ .mini-calendar-legend span{font-size:9px}
+ .weekdays,.days{gap:4px}
+ .weekdays span{font-size:9px;color:var(--ink)}
+ .day{min-height:48px;border-radius:8px;font-size:12px}
+ .day small{margin-top:3px;font-size:8px;font-weight:700;opacity:1}
+ .calendar-summary{flex-wrap:wrap;gap:7px 10px}
+}
+@media(max-width:390px){
+ .mini-day{height:36px;font-size:10px}
+ .mini-day small{font-size:7px}
+ .day{min-height:45px}
+ .day small{font-size:7px}
+}
+/* Keep trip suggestions in normal document flow, below the calendar card. */
+.free-windows{position:relative;display:block;max-height:none;height:auto;overflow:visible;margin:14px 0 22px;padding:14px}
+.free-windows-title strong{font-size:14px}
+.free-windows-title small,.free-windows-empty{font-size:12px;line-height:1.5;color:var(--ink)}
+.free-window-list{gap:9px}
+.free-window-card{min-width:0}
+.free-window{min-height:52px}
+.free-window strong{font-size:12px}
+.free-window small{font-size:11px;color:var(--ink)}
+.free-window i{font-size:10px}
+.free-window-plan{min-height:36px;font-size:11px}
+.free-windows-more{width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--deep);font:700 11px Manrope,sans-serif}
+/* Higher contrast for secondary copy in the dark violet theme. */
+:root[data-theme="dark"]{--muted:#ded4e8;--line:#766a88}
+:root[data-theme="dark"] .eyebrow,
+:root[data-theme="dark"] .weekdays span,
+:root[data-theme="dark"] .mini-weekday,
+:root[data-theme="dark"] .free-windows-title small,
+:root[data-theme="dark"] .free-windows-empty,
+:root[data-theme="dark"] .free-window small,
+:root[data-theme="dark"] .more-nav-option small{color:#e1d8eb}
+:root[data-theme="dark"] .day.workday{background:#494158;color:#eee7f5}
+:root[data-theme="dark"] .mini-day.workday{background:#494158;color:#eee7f5;border-color:#776b8b}
+:root[data-theme="dark"] .mini-day.offday{background:#354e46;color:#e3f5e9;border-color:#527666}
+:root[data-theme="dark"] .mini-day.vacationday{background:#514265;color:#f0e4ff;border-color:#826ba0}
+:root[data-theme="dark"] .mini-day.customday{background:#59453a;color:#ffeadc;border-color:#96735d}
+:root[data-theme="dark"] .free-window{background:#393348;color:#f3eafa;border-color:#766a88}
+:root[data-theme="dark"] .free-window strong,
+:root[data-theme="dark"] .free-window-plan{color:#e8d9fa}
+:root[data-theme="dark"] .more-nav-option{background:#393348;color:#f3eafa;border-color:#766a88}
+:root[data-theme="dark"] .more-nav-option>span:first-child{background:#4b425e;color:#e8d9fa}
