@@ -5,8 +5,9 @@ import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
+import { processTelegramPhoto, sendTelegramPhoto } from "./photo-assistant";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
-  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; PHOTO_VISION_MODEL?: string; PHOTO_EDIT_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
 const enc = new TextEncoder();
@@ -1839,6 +1840,60 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   return true;
 }
 
+async function handleTelegramPhotoMessage(env: Env, msg: any): Promise<boolean> {
+  const isPhoto = Array.isArray(msg?.photo) && msg.photo.length > 0;
+  const isImageDocument = String(msg?.document?.mime_type || "").startsWith("image/");
+  if ((!isPhoto && !isImageDocument) || msg?.from?.is_bot || !msg?.from?.id || !msg?.chat?.id) return false;
+  const chatId = Number(msg.chat.id);
+  const isPrivate = msg.chat.type === "private";
+  let pairId = 0;
+  if (isPrivate) {
+    const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
+    if (!user?.pair_id) {
+      await tgSend(env, chatId, "Сначала откройте «Наши выходные» и подключитесь к своей паре. После этого я смогу анализировать и обрабатывать фотографии.");
+      return true;
+    }
+    pairId = Number(user.pair_id);
+  } else {
+    const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(chatId)).first();
+    if (!binding) return false;
+    const member: any = await env.DB.prepare("SELECT tg_id FROM users WHERE tg_id=? AND pair_id=?").bind(Number(msg.from.id), Number(binding.pair_id)).first();
+    if (!member) return false;
+    pairId = Number(binding.pair_id);
+  }
+  const messageId = Number(msg.message_id || 0);
+  const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(chatId), messageId).run();
+  if (!lock.meta.changes) return true;
+  const author = String(msg.from.first_name || "Участник").slice(0,60);
+  const caption = String(msg.caption || "").trim().slice(0,1200);
+  const userContent = (author + ": " + (caption ? "[фотография] " + caption : "[отправил(а) фотографию]")).slice(0,1500);
+  try {
+    await tgChatAction(env, chatId, "typing");
+    const result = await processTelegramPhoto(env, msg);
+    const userRow = await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,Number(msg.from.id),userContent).run();
+    const assistantContent = result.kind === "edit" ? "Обработала фотографию по запросу: " + caption : result.text;
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(chatId),pairId,assistantContent.slice(0,3500)).run();
+    await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)").bind(String(chatId),String(chatId)).run();
+    if (result.kind === "edit" && result.image) {
+      await tgChatAction(env, chatId, "upload_photo");
+      const sent = await sendTelegramPhoto(env,chatId,result.image,result.text,messageId);
+      if (!sent) throw new Error("Не удалось отправить обработанную фотографию в Telegram.");
+    } else {
+      const answer = result.text;
+      if (isPrivate) await tgSend(env,chatId,answer);
+      else await tgChatSend(env,chatId,answer,messageId);
+    }
+    return true;
+  } catch (error) {
+    await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(chatId),messageId).run();
+    console.error("Telegram photo assistant failed", {chat_id:chatId,error});
+    const message = error instanceof Error ? error.message : "Не получилось обработать фотографию.";
+    if (isPrivate) await tgSend(env,chatId,message);
+    else await tgChatSend(env,chatId,message,messageId);
+    return true;
+  }
+}
+
 async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolean> {
   if (msg?.chat?.type !== "private" || msg.from?.is_bot || !msg.from?.id) return false;
   const isVoice = !!(msg.voice || msg.audio);
@@ -1997,6 +2052,7 @@ async function webhook(req: Request, env: Env) {
     }
     return new Response("ok");
   }
+  if (msg && await handleTelegramPhotoMessage(env,msg)) return new Response("ok");
   if (msg?.chat?.type === "private" && (msg?.voice || msg?.audio || msg?.text) && await handlePrivateAssistantMessage(env,msg)) return new Response("ok");
   if (msg && await handleCoupleGroupMessage(env,msg)) return new Response("ok");
   // One-off reminder delivery test, callable only by configured admins in a private chat.
