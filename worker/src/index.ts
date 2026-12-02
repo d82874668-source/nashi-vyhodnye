@@ -1628,14 +1628,14 @@ async function webhook(req: Request, env: Env) {
   }
   const msg = upd.message;
   if (upd.callback_query && await handleGroupMenuCallback(env, upd.callback_query)) return new Response("ok");
-  if (msg?.text === "/linkchat" && msg.chat?.type === "private") {
+  if (msg?.chat?.type === "private" && /^\/linkchat(?:@\w+)?\s*$/i.test(String(msg.text || ""))) {
     const linked = await createChatLinkCode(env,Number(msg.from?.id));
     if (!linked) { await tgSend(env,msg.chat.id,"Сначала откройте приложение «Наши выходные» и подключитесь к своей паре. После этого я смогу связать общий чат."); return new Response("ok"); }
     await tgSend(env,msg.chat.id,"Код для подключения общего чата:\n\n"+linked.code+"\n\nДобавьте меня в ваш групповой чат и отправьте там:\n/linkchat "+linked.code+"\n\nКод действует 10 минут и привязывает только чат, в котором вы сами отправите команду.");
     return new Response("ok");
   }
   if (msg?.chat?.type === "private" && /^\/(help|plan|ideas)(?:@\w+)?(?:\s|$)/i.test(String(msg.text || ""))) {
-    const command = String(msg.text).trim().split(/[\\s@]/)[0].toLowerCase();
+    const command = String(msg.text).trim().split(/[\s@]/)[0].toLowerCase();
     if (command === "/help") {
       await tgSetMenuButton(env, msg.chat.id);
       await tgSetCommands(env, msg.chat.id);
