@@ -102,3 +102,11 @@ test("captures explicit visited and disliked memories", () => {
 test("captures places the couple does not want recommended", () => {
   assert.deepEqual(extractCouplePreference("Не надо предлагать кальянные"), { kind: "avoid", value: "кальянные" });
 });
+
+
+test("recognizes date-prefixed action tasks without a reminder cue", () => {
+  assert.equal(isTaskIntent("Завтра купить продукты"), true);
+  assert.equal(isTaskIntent("В пятницу оплатить счёт"), true);
+  assert.equal(isTaskIntent("Послезавтра записаться к врачу"), true);
+  assert.equal(isTaskIntent("Куда сходить завтра вечером?"), false);
+});
