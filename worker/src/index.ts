@@ -464,6 +464,32 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
     return json({ok:true});
   }
+  if (m === "GET" && path === "/budget") {
+    const budget: any = await db.prepare("SELECT amount,currency FROM trip_budgets WHERE pair_id=?").bind(pairOf(u)).first();
+    const expenses: any[] = (await db.prepare("SELECT id,day,title,category,amount,paid_by,created_at FROM trip_expenses WHERE pair_id=? ORDER BY day DESC,id DESC").bind(pairOf(u)).all()).results;
+    return json({ budget: budget?.amount ?? null, currency: budget?.currency || "AZN", expenses });
+  }
+  if (m === "PUT" && path === "/budget") {
+    const amount = body.amount === null || body.amount === "" ? null : num(body.amount);
+    const currency = ["AZN","RUB","USD","EUR"].includes(body.currency) ? body.currency : "AZN";
+    if (amount !== null && (amount < 0 || amount > 100000000)) throw new HttpErr(400,"Укажите корректный бюджет");
+    await db.prepare("INSERT INTO trip_budgets(pair_id,amount,currency) VALUES(?,?,?) ON CONFLICT(pair_id) DO UPDATE SET amount=excluded.amount,currency=excluded.currency,updated_at=CURRENT_TIMESTAMP").bind(pairOf(u),amount,currency).run();
+    return json({ok:true});
+  }
+  if (m === "POST" && path === "/expenses") {
+    if (!isDay(body.day)) throw new HttpErr(400,"Некорректная дата");
+    const title = str(body.title,120,true), category = ["transport","food","stay","tickets","shopping","other"].includes(body.category) ? body.category : "other", amount = num(body.amount);
+    if (amount === null || amount <= 0 || amount > 10000000) throw new HttpErr(400,"Укажите сумму больше нуля");
+    const result = await db.prepare("INSERT INTO trip_expenses(pair_id,day,title,category,amount,paid_by) VALUES(?,?,?,?,?,?)").bind(pairOf(u),body.day,title,category,amount,u.tg_id).run();
+    const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id,u.tg_id).first();
+    if (mate) await tgSend(env,mate.tg_id,"💳 "+u.name+" добавил(а) расход: "+title+" — "+amount+" "+(await db.prepare("SELECT currency FROM trip_budgets WHERE pair_id=?").bind(pairOf(u)).first<any>())?.currency+" ("+body.day+").");
+    return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "DELETE" && path.startsWith("/expenses/") && Number.isSafeInteger(Number(path.slice(10))) && Number(path.slice(10)) > 0) {
+    const result = await db.prepare("DELETE FROM trip_expenses WHERE id=? AND pair_id=?").bind(Number(path.slice(10)),pairOf(u)).run();
+    if (!result.meta.changes) throw new HttpErr(404,"Расход не найден");
+    return json({ok:true});
+  }
   if (m === "GET" && path === "/plans") {
     const rows: any[] = (await db.prepare("SELECT * FROM plans WHERE pair_id=? ORDER BY day").bind(pairOf(u)).all()).results;
     for (const p of rows) p.votes = (await db.prepare("SELECT tg_id FROM votes WHERE plan_id=?").bind(p.id).all()).results.map((v: any) => v.tg_id);
