@@ -317,7 +317,7 @@ function renderChecklist(){
 async function loadCoupleSpace(){
  const [importantDates,polls,checklist]=await Promise.all([api('/important-dates'),api('/polls'),api('/checklist')]);
  state.importantDates=importantDates;state.polls=polls;state.checklist=checklist;
- renderImportantDates();renderPolls();renderChecklist();
+ renderImportantDates();renderPolls();renderChecklist();renderAchievements();
 }
 async function compressMemoryPhoto(file){
  if(!file)return '';
