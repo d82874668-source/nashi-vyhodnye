@@ -1,4 +1,6 @@
 name: Deploy to Cloudflare
+permissions:
+  contents: write
 on:
   push:
     branches: [main]
@@ -7,9 +9,10 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24
+          package-manager-cache: false }
       - name: Sync embedded frontend assets
         run: cd worker && node scripts/build-assets.mjs
       - name: Prepare v5 static frontend
@@ -18,12 +21,29 @@ jobs:
           cp v5/index.html frontend/dist/index.html
           cp v5/theme.css frontend/dist/theme.css
           cp v5/app.js frontend/dist/app.js
+      - name: Refresh Worker lockfile
+        run: cd worker && npm install --package-lock-only
+      - name: Commit lockfile update
+        run: |
+          if ! git diff --quiet -- worker/package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add worker/package-lock.json
+            git commit -m "chore: refresh Worker lockfile [skip ci]"
+            git push
+          fi
       - name: Install Worker dependencies
-        run: cd worker && npm install
+        run: cd worker && npm ci
+      - name: Dependency security audit
+        run: |
+          cd worker
+          npm audit --json > /tmp/npm-audit.json || true
+          node -e 'const a=require("/tmp/npm-audit.json"); const v=a.vulnerabilities||{}; for (const [n,x] of Object.entries(v)) console.log(n+": "+x.severity+"; direct="+x.isDirect+"; fix="+JSON.stringify(x.fixAvailable)); console.log("Summary:",JSON.stringify(a.metadata?.vulnerabilities||{}));'
+          npm audit --audit-level=high
       - name: TypeScript check
         run: cd worker && npm run check
       - name: Apply D1 migrations and deploy
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
