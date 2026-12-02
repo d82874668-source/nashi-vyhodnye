@@ -814,3 +814,5 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .plan-item-reason{margin:2px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
 .plan-place .suggested-place-main{padding:13px}
 .plan-place .suggested-place-actions{padding:0 13px 13px}
+
+.plan-distance{display:block;margin-top:5px;color:var(--muted,#777);font-size:.78rem;font-weight:500}
