@@ -1,5 +1,5 @@
 import { extractGroupTask, isTaskIntent } from "./task-parser";
-import { extractCouplePreference, extractImplicitCoupleSignal, normalizeImplicitSignalKey, extractCoupleHistoryEvent, samePlaceLabel } from "./couple-preferences";
+import { extractCouplePreference, extractImplicitCoupleSignal, normalizeImplicitSignalKey, extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
@@ -1467,6 +1467,13 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
       related_past_visits: relatedVisits
     };
   });
+  const coupleProfile = buildCoupleProfile({
+    preferences: preferences.results as any[],
+    signals: preferenceSignals.results as any[],
+    reviews: placeReviews.results as any[],
+    memories: memories.results as any[],
+    decisions: decisionHistoryRows
+  });
   const decisionGroups = new Map<string, any[]>();
   for (const entry of decisionHistoryRows) {
     const key = normalizeImplicitSignalKey(String(entry.option || ""));
@@ -1485,7 +1492,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
       latest_event: group[0].event,
       latest_author: group[0].author_name
     })).slice(0,10);
-  const prompt = JSON.stringify({ pair_context: context, couple_decision_history: decisionHistory, repeated_decision_patterns: repeatedDecisionPatterns, current_author: userName || "участник пары", message: question });
+  const prompt = JSON.stringify({ pair_context: context, couple_profile: coupleProfile, couple_decision_history: decisionHistory, repeated_decision_patterns: repeatedDecisionPatterns, current_author: userName || "участник пары", message: question });
   const providers: Array<{name:string;run:()=>Promise<string>}> = [];
   if (env.OPENROUTER_API_KEY) providers.push({name:"openrouter",run:async()=>{
     const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
