@@ -1065,6 +1065,27 @@ async function tgSetMenuButton(env: Env, chat: number): Promise<boolean> {
   } catch { return false; }
 }
 
+async function tgSetCommands(env: Env, chat: number): Promise<boolean> {
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/setMyCommands`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: { type: "chat", chat_id: chat },
+        commands: [
+          { command: "start", description: "Начать работу с ботом" },
+          { command: "help", description: "Как пользоваться помощником" },
+          { command: "plan", description: "Посмотреть наши ближайшие планы" },
+          { command: "ideas", description: "Подобрать идею для выходного" },
+          { command: "linkchat", description: "Подключить общий чат пары" }
+        ]
+      })
+    });
+    if (!r.ok) return false;
+    const data: any = await r.json();
+    return data.ok === true;
+  } catch { return false; }
+}
+
 function formatTelegramText(text: string): string {
   return text
     .replace(/([.!?])(?:[ 	]+)(?=(?:[А-ЯЁA-Z«„“0-9]))/g, "$1\n")
@@ -1613,6 +1634,32 @@ async function webhook(req: Request, env: Env) {
     await tgSend(env,msg.chat.id,"Код для подключения общего чата:\n\n"+linked.code+"\n\nДобавьте меня в ваш групповой чат и отправьте там:\n/linkchat "+linked.code+"\n\nКод действует 10 минут и привязывает только чат, в котором вы сами отправите команду.");
     return new Response("ok");
   }
+  if (msg?.chat?.type === "private" && /^\/(help|plan|ideas)(?:@\w+)?(?:\s|$)/i.test(String(msg.text || ""))) {
+    const command = String(msg.text).trim().split(/[\\s@]/)[0].toLowerCase();
+    if (command === "/help") {
+      await tgSetMenuButton(env, msg.chat.id);
+      await tgSetCommands(env, msg.chat.id);
+      await tgSend(env, msg.chat.id, "Я — ваш помощник по выходным.\n\n• /ideas — предложу идею для совместного отдыха с учётом ваших предпочтений и бюджета.\n• /plan — посмотрю ближайшие планы и помогу придумать программу.\n• /linkchat — подключу общий чат, где можно обращаться ко мне через @KatushaPlansBot.\n\nМожно писать обычным текстом или отправлять короткие голосовые. Задачи с датой и временем я могу сохранить и прислать напоминание.");
+      return new Response("ok");
+    }
+    const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from?.id)).first();
+    if (!user?.pair_id) {
+      await tgSend(env, msg.chat.id, "Сначала подключитесь к своей паре через приложение «Наши выходные». После этого я смогу учитывать ваш общий календарь и предпочтения.");
+      return new Response("ok");
+    }
+    const prompt = command === "/ideas"
+      ? "Подбери одну конкретную идею для совместного отдыха. Учитывай наш город, сохранённые предпочтения, бюджет, уже посещённые места и погоду. Не выдумывай адреса, цены и факты."
+      : "Посмотри наши ближайшие планы и свободные дни по общему графику. Кратко расскажи, что уже запланировано, и предложи следующий полезный шаг. Не выдумывай даты и события.";
+    try {
+      await tgChatAction(env, Number(msg.chat.id), "typing");
+      const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), prompt);
+      await tgSend(env, Number(msg.chat.id), answer);
+    } catch (error) {
+      console.error("Private bot command failed", error);
+      await tgSend(env, Number(msg.chat.id), "Не получилось выполнить команду. Попробуйте ещё раз чуть позже.");
+    }
+    return new Response("ok");
+  }
   if (msg?.chat?.type === "private" && (msg?.voice || msg?.text) && await handlePrivateAssistantMessage(env,msg)) return new Response("ok");
   if (msg && await handleCoupleGroupMessage(env,msg)) return new Response("ok");
   // One-off reminder delivery test, callable only by configured admins in a private chat.
@@ -1636,7 +1683,8 @@ async function webhook(req: Request, env: Env) {
   if (msg?.text?.startsWith("/start") && msg.chat?.type === "private") {
     const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && arg !== "group_menu" && /^\w+$/.test(arg) ? `?join=${arg}` : "");
     await tgSetMenuButton(env, msg.chat.id);
-    await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.\n\nТеперь приложение всегда доступно через кнопку «Открыть приложение» в меню чата — команду /start каждый раз вводить не нужно.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
+    await tgSetCommands(env, msg.chat.id);
+    await tgSend(env, msg.chat.id, "Привет! Я ваш помощник по совместным выходным.\n\nМогу подобрать идею, посмотреть ближайшие планы, учесть погоду, сохранить задачу и напомнить о ней. Просто напишите мне обычным сообщением или выберите команду в меню.\n\nПриложение всегда открывается кнопкой в меню чата.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
   }
   return new Response("ok");
 }
