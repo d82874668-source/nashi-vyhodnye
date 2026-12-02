@@ -6,7 +6,7 @@ import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
-  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; KINOPOISK_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
 const enc = new TextEncoder();
@@ -1440,6 +1440,18 @@ async function startMoviePicker(env:Env,chatId:number,userId:number) {
   await env.DB.prepare("INSERT INTO movie_picker_state(chat_id,user_id,step) VALUES(?,?,'genre') ON CONFLICT(chat_id,user_id) DO UPDATE SET step='genre',genre=NULL,country=NULL,format=NULL,updated_at=CURRENT_TIMESTAMP").bind(String(chatId),userId).run();
   await tgSend(env,chatId,"🍿 Давай выберем кино на вечер!\n\n1 из 3. Какой жанр хочется посмотреть?",moviePickerKeyboard("genre"));
 }
+async function movieAiOrder(env:Env, preferences:string, candidates:any[]):Promise<number[]> {
+  const cfg=await readAdminConfig(env.DB);
+  const system="Ты кинокритик и персональный рекомендатель. Выбери из переданного списка до пяти наиболее подходящих фильмов/сериалов под предпочтения. Не выдумывай названия, рейтинги и факты. Верни строго JSON-массив числовых id в порядке рекомендации. Используй только id из списка.";
+  const prompt=JSON.stringify({предпочтения:preferences,кандидаты:candidates.map(x=>({id:x.id,title:x.title,overview:x.overview,rating:x.vote_average,year:(x.release_date||x.first_air_date||"").slice(0,4),type:x.media_type}))});
+  const providers:Array<{name:string;run:(timeoutMs:number)=>Promise<string>}>= [];
+  if(env.OPENROUTER_API_KEY) providers.push({name:"openrouter",run:async(timeoutMs)=>{const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},{role:"user",content:prompt}],temperature:0.2}),signal:AbortSignal.timeout(timeoutMs)});if(!r.ok)throw new Error("OpenRouter HTTP "+r.status);const j:any=await r.json();return String(j.choices?.[0]?.message?.content||"");}});
+  if(env.GROQ_API_KEY) providers.push({name:"groq",run:async(timeoutMs)=>{const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:cfg.ai.groqModel,messages:[{role:"system",content:system},{role:"user",content:prompt}],temperature:0.2}),signal:AbortSignal.timeout(timeoutMs)});if(!r.ok)throw new Error("Groq HTTP "+r.status);const j:any=await r.json();return String(j.choices?.[0]?.message?.content||"");}});
+  if(env.GOOGLE_OAUTH_TOKEN) providers.push({name:"google",run:async(timeoutMs)=>{const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+cfg.ai.googleModel+":generateContent",{method:"POST",headers:{Authorization:"Bearer "+env.GOOGLE_OAUTH_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.2}}),signal:AbortSignal.timeout(timeoutMs)});if(!r.ok)throw new Error("Gemini HTTP "+r.status);const j:any=await r.json();return String(j.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"");}});
+  const ordered=cfg.ai.provider==="auto"?providers:[...providers.filter(p=>p.name===cfg.ai.provider),...providers.filter(p=>p.name!==cfg.ai.provider)];
+  for(const provider of (cfg.ai.enabled?ordered:[])){try{const raw=await provider.run(7000);const parsed=JSON.parse(raw.replace(/^\s*```(?:json)?\s*/i,"").replace(/\s*```\s*$/,""));if(Array.isArray(parsed)){const allowed=new Set(candidates.map(x=>Number(x.id)));const ids=parsed.map(Number).filter(x=>allowed.has(x));if(ids.length)return [...new Set(ids)].slice(0,5);}}catch(error){console.warn("Movie AI ranking provider failed",provider.name,error);}}
+  return candidates.slice().sort((a,b)=>Number(b.vote_average||0)-Number(a.vote_average||0)).slice(0,5).map(x=>Number(x.id));
+}
 async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   const data=String(q?.data||"");
   if(!data.startsWith("movie:")) return false;
@@ -1452,6 +1464,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
     await tgSend(env,Number(chat.id),"Подбор отменён. Когда захочешь выбрать кино — напиши /movie.");
     return true;
   }
+  if(data==="movie:restart"){await startMoviePicker(env,Number(chat.id),userId);return true;}
   const parts=data.split(":"), step=parts[1], value=parts[2]||"";
   const state:any=await env.DB.prepare("SELECT * FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).first();
   if(!state){await startMoviePicker(env,Number(chat.id),userId);return true;}
@@ -1469,50 +1482,58 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   }
   if(step==="format" && state.step==="format" && ["movie","tv-series","any"].includes(value)){
     await env.DB.prepare("UPDATE movie_picker_state SET format=?,step='search',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(value,String(chat.id),userId).run();
-    if(!env.KINOPOISK_API_KEY){
+    if(!env.TMDB_API_KEY){
       await env.DB.prepare("DELETE FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).run();
-      await tgSend(env,Number(chat.id),"Ответы сохранила, но подбор пока не может получить настоящие оценки Кинопоиска: не подключён ключ API.\n\nНужен бесплатный тестовый ключ Kinopoisk.dev из их Telegram-бота @kinopoiskdev_bot. Пришли мне ключ — подключу его в настройках Cloudflare, и подбор заработает.");
+      await tgSend(env,Number(chat.id),"Вопросы готовы, но для получения настоящих рейтингов нужен бесплатный ключ TMDB. Его можно получить в настройках аккаунта на themoviedb.org/settings/api. После этого добавим его в Cloudflare как секрет TMDB_API_KEY — платить за подписку не нужно для некоммерческого использования.");
       return true;
     }
     try{
       await tgChatAction(env,Number(chat.id),"typing");
       const genre=String(state.genre||"Любой жанр"), country=String(state.country||"Любая страна");
-      const formats=value==="any"?["movie","tv-series"]:[value];
-      const all:any[]=[];
+      const formats=value==="any"?["movie","tv"]:[value==="tv-series"?"tv":"movie"];
+      const genreIds:Record<string,{movie:number;tv:number}>={"Комедия":{movie:35,tv:35},"Драма":{movie:18,tv:18},"Фантастика":{movie:878,tv:10765},"Триллер":{movie:53,tv:9648},"Детектив":{movie:9648,tv:9648},"Ужасы":{movie:27,tv:10765},"Приключения":{movie:12,tv:10759},"Мелодрама":{movie:10749,tv:18},"Боевик":{movie:28,tv:10759},"Анимация":{movie:16,tv:16}};
+      const countryCodes:Record<string,string>={"США":"US","Россия":"RU","Южная Корея":"KR","Великобритания":"GB","Франция":"FR","Япония":"JP","Турция":"TR"};
+      const candidates:any[]=[];
       for(const type of formats){
-        const url=new URL("https://api.kinopoisk.dev/v1.4/movie");
-        url.searchParams.set("page","1");url.searchParams.set("limit","10");
-        url.searchParams.set("sortField","rating.kp");url.searchParams.set("sortType","-1");
-        url.searchParams.append("notNullFields","rating.kp");url.searchParams.append("notNullFields","name");
-        url.searchParams.set("type",type);url.searchParams.set("rating.kp","7-10");
-        if(genre!=="Любой жанр")url.searchParams.set("genres.name",genre.toLowerCase());
-        if(country!=="Любая страна")url.searchParams.set("countries.name",country);
-        const response=await fetch(url.toString(),{headers:{"X-API-KEY":env.KINOPOISK_API_KEY,"Accept":"application/json"},signal:AbortSignal.timeout(12000)});
-        if(!response.ok)throw new Error("Kinopoisk API HTTP "+response.status);
+        const url=new URL("https://api.themoviedb.org/3/discover/"+type);
+        url.searchParams.set("api_key",env.TMDB_API_KEY);
+        url.searchParams.set("language","ru-RU");
+        url.searchParams.set("sort_by","vote_average.desc");
+        url.searchParams.set("vote_count.gte","150");
+        url.searchParams.set("include_adult","false");
+        url.searchParams.set("page","1");
+        if(genre!=="Любой жанр")url.searchParams.set("with_genres",String(genreIds[genre]?.[type]||""));
+        if(country!=="Любая страна")url.searchParams.set("with_origin_country",countryCodes[country]||"");
+        const response=await fetch(url.toString(),{signal:AbortSignal.timeout(12000)});
+        if(!response.ok)throw new Error("TMDB API HTTP "+response.status);
         const payload:any=await response.json();
-        all.push(...(Array.isArray(payload.docs)?payload.docs:[]));
+        candidates.push(...(Array.isArray(payload.results)?payload.results.map((x:any)=>({...x,media_type:type})):[]));
       }
-      const seen=new Set<number>();
-      const picks=all.filter(x=>x&&Number(x.id)>0&&!seen.has(Number(x.id))&&Number(x.rating?.kp)>0&&(seen.add(Number(x.id)),true))
-        .sort((a,b)=>Number(b.rating?.kp||0)-Number(a.rating?.kp||0)).slice(0,5);
+      const unique=[...new Map(candidates.filter(x=>Number(x.vote_average)>0).map(x=>[String(x.media_type)+":"+String(x.id),x])).values()];
+      const aiPrefs="Жанр: "+genre+". Страна: "+country+". Формат: "+(value==="any"?"фильм или сериал":value==="tv-series"?"сериал":"фильм")+". Подбери подходящее кино для вечера.";
+      const orderedIds=await movieAiOrder(env,aiPrefs,unique.slice(0,40));
+      const byId=new Map(unique.map(x=>[Number(x.id),x]));
+      const picks=orderedIds.map(id=>byId.get(id)).filter(Boolean).slice(0,5);
       await env.DB.prepare("DELETE FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).run();
-      if(!picks.length){await tgSend(env,Number(chat.id),"Не нашла подходящих вариантов с рейтингом Кинопоиска от 7. Попробуй ещё раз и выбери другой жанр или страну.",{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});return true;}
-      const lines=picks.map((x,i)=>{
-        const name=String(x.name||x.alternativeName||"Без названия");
-        const year=x.year?String(x.year):"год неизвестен";
-        const rating=Number(x.rating?.kp).toFixed(1);
-        const kind=x.type==="tv-series"?"Сериал":"Фильм";
-        const desc=String(x.shortDescription||x.description||"").replace(/<[^>]*>/g,"").slice(0,230);
-        return (i+1)+". "+name+" ("+year+") — "+kind+"\n⭐ Кинопоиск: "+rating+"/10\n"+(desc?desc+"\n":"")+"https://www.kinopoisk.ru/film/"+x.id+"/";
+      if(!picks.length){await tgSend(env,Number(chat.id),"Не нашла подходящих вариантов. Попробуй другой жанр или страну.",{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});return true;}
+      const lines=picks.map((x:any,i:number)=>{
+        const name=String(x.title||x.name||"Без названия");
+        const date=String(x.release_date||x.first_air_date||"");
+        const year=date.slice(0,4)||"год неизвестен";
+        const rating=Number(x.vote_average).toFixed(1);
+        const kind=x.media_type==="tv"?"Сериал":"Фильм";
+        const desc=String(x.overview||"").replace(/<[^>]*>/g,"").slice(0,240);
+        const id=Number(x.id);
+        const tmdbUrl="https://www.themoviedb.org/"+(x.media_type==="tv"?"tv/":"movie/")+id;
+        return (i+1)+". "+name+" ("+year+") — "+kind+"\n⭐ TMDB: "+rating+"/10\n"+(desc?desc+"\n":"")+tmdbUrl;
       });
-      await tgSend(env,Number(chat.id),"🍿 Вот что можно посмотреть сегодня:\n\n"+lines.join("\n\n"),{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});
+      await tgSend(env,Number(chat.id),"🍿 Вот что ИИ выбрала для вашего вечера:\n\n"+lines.join("\n\n")+"\n\nРейтинг указан по TMDB.",{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});
     }catch(error){
       console.error("Movie picker failed",error);
-      await tgSend(env,Number(chat.id),"Не удалось получить подборку из Кинопоиска. Попробуй чуть позже.");
+      await tgSend(env,Number(chat.id),"Не удалось получить подборку из TMDB. Проверьте ключ TMDB и попробуйте ещё раз.");
     }
     return true;
   }
-  if(data==="movie:restart"){await startMoviePicker(env,Number(chat.id),userId);return true;}
   return true;
 }
 
@@ -1780,7 +1801,7 @@ async function webhook(req: Request, env: Env) {
     if (command === "/help") {
       await tgSetMenuButton(env, msg.chat.id);
       await tgSetCommands(env, msg.chat.id);
-      await tgSend(env, msg.chat.id, "Я — ваш помощник по выходным.\n\n• /ideas — предложу идею для совместного отдыха с учётом ваших предпочтений и бюджета.\n• /movie — подберу фильм или сериал с рейтингом Кинопоиска.\n• /plan — посмотрю ближайшие планы и помогу придумать программу.\n• /linkchat — подключу общий чат, где можно обращаться ко мне через @KatushaPlansBot.\n\nМожно писать обычным текстом или отправлять короткие голосовые. Задачи с датой и временем я могу сохранить и прислать напоминание.");
+      await tgSend(env, msg.chat.id, "Я — ваш помощник по выходным.\n\n• /ideas — предложу идею для совместного отдыха с учётом ваших предпочтений и бюджета.\n• /movie — подберу фильм или сериал с рейтингом TMDB.\n• /plan — посмотрю ближайшие планы и помогу придумать программу.\n• /linkchat — подключу общий чат, где можно обращаться ко мне через @KatushaPlansBot.\n\nМожно писать обычным текстом или отправлять короткие голосовые. Задачи с датой и временем я могу сохранить и прислать напоминание.");
       return new Response("ok");
     }
     const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from?.id)).first();
