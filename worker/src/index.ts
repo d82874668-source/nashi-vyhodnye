@@ -1045,21 +1045,31 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     if (!command[1]) { await tgChatSend(env,msg.chat.id,"Чтобы подключить этот чат, сначала напишите мне в личные сообщения команду /linkchat. Я выдам одноразовый код, который нужно отправить здесь: /linkchat 12345678."); return true; }
     const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
     if (!user?.pair_id) { await tgChatSend(env,msg.chat.id,"Сначала откройте приложение «Наши выходные» и убедитесь, что вы подключены к паре. Затем повторите привязку."); return true; }
-    const code: any = await env.DB.prepare("SELECT pair_id FROM chat_link_codes WHERE code=? AND created_by=? AND expires_at>?").bind(command[1],Number(msg.from.id),Math.floor(Date.now()/1000)).first();
-    if (!code || Number(code.pair_id)!==Number(user.pair_id)) { await tgChatSend(env,msg.chat.id,"Код не найден, уже использован или истёк. Получите новый код командой /linkchat в личке бота."); return true; }
-    const chatId = String(msg.chat.id);
-    const existingChat: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(chatId).first();
-    if (existingChat && Number(existingChat.pair_id) !== Number(user.pair_id)) {
-      await tgChatSend(env,msg.chat.id,"Этот чат уже подключён к другому общему пространству. Повторная привязка к другой паре заблокирована, чтобы защитить ваши данные. Сначала отвяжите прежнюю пару через поддержку.");
+    const chatId = String(msg.chat.id), now = Math.floor(Date.now()/1000);
+    // Atomically bind the group and consume the one-time code in one D1 batch.
+    // A SELECT followed by INSERT allowed the same code to win in two groups
+    // when Telegram delivered concurrent updates.
+    const linked = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO couple_chats(chat_id,pair_id,title,linked_by)
+        SELECT ?,pair_id,?,? FROM chat_link_codes
+        WHERE code=? AND created_by=? AND pair_id=? AND expires_at>?
+        ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,linked_by=excluded.linked_by
+        WHERE couple_chats.pair_id=excluded.pair_id`)
+        .bind(chatId,String(msg.chat.title||"Наш чат").slice(0,120),Number(msg.from.id),command[1],Number(msg.from.id),Number(user.pair_id),now),
+      env.DB.prepare(`DELETE FROM chat_link_codes
+        WHERE code=? AND created_by=? AND pair_id=? AND expires_at>?
+        AND EXISTS (SELECT 1 FROM couple_chats WHERE chat_id=? AND pair_id=? AND linked_by=?)`)
+        .bind(command[1],Number(msg.from.id),Number(user.pair_id),now,chatId,Number(user.pair_id),Number(msg.from.id))
+    ]);
+    if (!linked[0]?.meta?.changes || !linked[1]?.meta?.changes) {
+      const existingChat: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(chatId).first();
+      if (existingChat && Number(existingChat.pair_id) !== Number(user.pair_id)) {
+        await tgChatSend(env,msg.chat.id,"Этот чат уже подключён к другому общему пространству. Повторная привязка к другой паре заблокирована, чтобы защитить ваши данные. Сначала отвяжите прежнюю пару через поддержку.");
+      } else {
+        await tgChatSend(env,msg.chat.id,"Код не найден, уже использован или истёк. Получите новый код командой /linkchat в личке бота.");
+      }
       return true;
     }
-    const linked = await env.DB.prepare("INSERT INTO couple_chats(chat_id,pair_id,title,linked_by) VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,linked_by=excluded.linked_by WHERE couple_chats.pair_id=excluded.pair_id").bind(chatId,user.pair_id,String(msg.chat.title||"Наш чат").slice(0,120),Number(msg.from.id)).run();
-    if (!linked.meta.changes) {
-      await tgChatSend(env,msg.chat.id,"Этот чат уже подключён к другому общему пространству. Повторная привязка к другой паре заблокирована, чтобы защитить ваши данные. Сначала отвяжите прежнюю пару через поддержку.");
-      return true;
-    }
-    // Consume the one-time code only after the binding has been accepted.
-    await env.DB.prepare("DELETE FROM chat_link_codes WHERE code=? AND created_by=?").bind(command[1],Number(msg.from.id)).run();
     await tgChatSend(env,msg.chat.id,"Готово! Наш чат подключён к вашему общему пространству. Теперь упоминайте @"+env.BOT_USERNAME+" или отвечайте на мои сообщения — я буду помогать с идеями, выходными и вашими общими планами. ❤️");
     return true;
   }
