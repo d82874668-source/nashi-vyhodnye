@@ -373,3 +373,12 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .admin-place-card.is-disabled{opacity:.62}
 .admin-place-card.is-disabled .admin-place-status{color:#9a6650}
 @media(max-width:480px){.admin-place-card{grid-template-columns:minmax(0,1fr) auto;gap:7px}.admin-place-status{grid-column:2;grid-row:1}.admin-place-card .outline-btn{grid-column:2;grid-row:2}.admin-place-card>div{grid-row:1/3}}
+
+/* Curated venue photography */
+.admin-place-thumb{width:58px;height:58px;object-fit:cover;border-radius:10px;align-self:center;background:var(--soft,#eee)}
+.admin-place-card{grid-template-columns:58px minmax(0,1fr) auto auto}
+.suggested-place{overflow:hidden}
+.suggested-place-image{width:100%;height:150px;display:block;object-fit:cover;border-radius:12px 12px 0 0;background:var(--soft,#eee)}
+.suggested-place-main{padding:12px}
+.suggested-place-actions{padding:0 12px 12px}
+@media(max-width:480px){.admin-place-card{grid-template-columns:48px minmax(0,1fr) auto}.admin-place-thumb{width:48px;height:48px}.admin-place-card .outline-btn{grid-column:3;grid-row:1/3}.admin-place-card>div{grid-row:1/3}}
