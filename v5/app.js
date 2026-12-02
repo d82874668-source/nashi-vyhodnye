@@ -426,13 +426,32 @@ function openHomeEvening(){
  $('#nextHomeIdea').onclick=()=>{index=(index+1)%ideas.length;show()};
  $('#saveHomeIdea').onclick=async()=>{const x=ideas[index],btn=$('#saveHomeIdea');setBusy(btn,true);try{await api('/plans',{method:'POST',body:JSON.stringify({day:iso(today()),title:x[0],note:x[1]+' '+x[2]})});closeModal();await loadPlans();toast('Идея добавлена в ваши общие планы')}catch(e){toast(e.message)}finally{setBusy(btn,false)}};
 }
-function openMemoryForm(memory=null){
+function openMemoryForm(memory=null,wish=null){
  if(!requireTelegram())return;
- const editing=!!memory;
- overlay('<span class="eyebrow">ВАША ОБЩАЯ ИСТОРИЯ</span><h2>'+(editing?'Изменить воспоминание':'Сохранить воспоминание')+'</h2><form id="memoryForm" class="modal-form"><label>Что запомнилось?<input id="memoryTitle" maxlength="120" required placeholder="Например, наш первый поход к морю" value="'+esc(memory?.title||'')+'"></label><label>Дата<input id="memoryDay" type="date" required value="'+esc(memory?.day||iso(today()))+'"></label><label>Место<input id="memoryPlace" maxlength="120" placeholder="Город или место" value="'+esc(memory?.place||'')+'"></label><label>Фотография<input id="memoryPhoto" type="file" accept="image/*"><small>'+(memory?.photo?'Текущая фотография сохранится, если не выбрать новую.':'Фото сожмётся перед сохранением.')+'</small></label><label>История<textarea id="memoryComment" maxlength="1000" rows="3" placeholder="Что хочется помнить об этом дне?">'+esc(memory?.comment||'')+'</textarea></label><label>Насколько особенным был этот день?<select id="memoryRating"><option value="5" '+(Number(memory?.rating||5)===5?'selected':'')+'>5 — незабываемо</option><option value="4" '+(Number(memory?.rating)===4?'selected':'')+'>4 — очень здорово</option><option value="3" '+(Number(memory?.rating)===3?'selected':'')+'>3 — хорошо</option><option value="2" '+(Number(memory?.rating)===2?'selected':'')+'>2 — обычно</option><option value="1" '+(Number(memory?.rating)===1?'selected':'')+'>1 — не задался</option></select></label><button class="primary-btn" type="submit">'+(editing?'Сохранить изменения':'Сохранить воспоминание')+'</button></form>');
- $('#memoryForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{const uploaded=await compressMemoryPhoto($('#memoryPhoto').files[0]);await api(editing?'/memories/'+memory.id:'/memories',{method:editing?'PUT':'POST',body:JSON.stringify({title:$('#memoryTitle').value,day:$('#memoryDay').value,place:$('#memoryPlace').value,comment:$('#memoryComment').value,rating:Number($('#memoryRating').value),photo:uploaded||memory?.photo||''})});closeModal();await loadMemories();toast(editing?'Изменения сохранены':'Воспоминание сохранено у вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+ const editing=!!memory,wishItem=wish?.item||{};
+ const initialTitle=memory?.title||wishItem.title||'';
+ const initialDay=memory?.day||wishItem.date||wishItem.due||iso(today());
+ const initialPlace=memory?.place||'';
+ const initialComment=memory?.comment||(wish?['Исполненное желание с нашей карты.',wishItem.note||''].filter(Boolean).join(' '):'');
+ overlay('<span class="eyebrow">ВАША ОБЩАЯ ИСТОРИЯ</span><h2>'+(wish?'Сохранить исполненную мечту':editing?'Изменить воспоминание':'Сохранить воспоминание')+'</h2><form id="memoryForm" class="modal-form"><label>Что запомнилось?<input id="memoryTitle" maxlength="120" required placeholder="Например, наш первый поход к морю" value="'+esc(initialTitle)+'"></label><label>Дата<input id="memoryDay" type="date" required value="'+esc(initialDay)+'"></label><label>Место<input id="memoryPlace" maxlength="120" placeholder="Город или место" value="'+esc(initialPlace)+'"></label><label>Фотография<input id="memoryPhoto" type="file" accept="image/*"><small>'+(memory?.photo?'Текущая фотография сохранится, если не выбрать новую.':'Фото сожмётся перед сохранением.')+'</small></label><label>История<textarea id="memoryComment" maxlength="1000" rows="3" placeholder="Что хочется помнить об этом дне?">'+esc(initialComment)+'</textarea></label><label>Насколько особенным был этот день?<select id="memoryRating"><option value="5" selected>5 — незабываемо</option><option value="4">4 — очень здорово</option><option value="3">3 — хорошо</option><option value="2">2 — обычно</option><option value="1">1 — не задался</option></select></label><button class="primary-btn" type="submit">'+(editing?'Сохранить изменения':wish?'Добавить в нашу историю':'Сохранить воспоминание')+'</button></form>');
+ $('#memoryForm').onsubmit=async e=>{
+  e.preventDefault();const btn=e.submitter;setBusy(btn,true);
+  const payload={title:$('#memoryTitle').value,day:$('#memoryDay').value,place:$('#memoryPlace').value,comment:$('#memoryComment').value,rating:Number($('#memoryRating').value),photo:''};
+  try{
+   const uploaded=await compressMemoryPhoto($('#memoryPhoto').files[0]);payload.photo=uploaded||memory?.photo||'';
+   if(wish){
+    const linkedItem={...wishItem,memoryCreated:true};
+    await api('/wishmap/'+wish.id,{method:'PUT',body:JSON.stringify({item:linkedItem})});
+    try{await api('/memories',{method:'POST',body:JSON.stringify(payload)})}
+    catch(err){await api('/wishmap/'+wish.id,{method:'PUT',body:JSON.stringify({item:wishItem})});throw err}
+    closeModal();await Promise.all([loadMemories(),loadWishmap()]);toast('Исполненная мечта сохранена в вашей истории');
+   }else{
+    await api(editing?'/memories/'+memory.id:'/memories',{method:editing?'PUT':'POST',body:JSON.stringify(payload)});
+    closeModal();await loadMemories();toast(editing?'Изменения сохранены':'Воспоминание сохранено у вас обоих');
+   }
+  }catch(err){toast(err.message)}finally{setBusy(btn,false)}
+ };
 }
-
 function openImportantDateForm(event=null){
  if(!requireTelegram())return;
  const editing=!!event;
