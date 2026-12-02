@@ -421,7 +421,8 @@ document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{document.queryS
 document.querySelectorAll('[data-scroll]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.scroll)?.scrollIntoView({behavior:'smooth'}));
 
 const wishKinds=[['wish','Желания'],['memory','Воспоминания'],['place','Места'],['task','Задания'],['reward','Награды']];
-async function loadWishmap(){state.wishItems=await api('/wishmap');renderWishmap()}
+let wishmapRequestId=0;
+async function loadWishmap(){const requestId=++wishmapRequestId,items=await api('/wishmap');if(requestId!==wishmapRequestId)return state.wishItems;state.wishItems=items;renderWishmap();return items}
 function wishDate(s){return s?parse(s).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}):''}
 function renderWishmap(){
  const root=$('#wishmapContent');if(!root)return;
@@ -453,16 +454,18 @@ function openWishmapForm(kind){
 document.addEventListener('click',async e=>{
  const tab=e.target.closest('[data-wish-tab]');if(tab){state.wishTab=tab.dataset.wishTab;renderWishmap();return}
  const add=e.target.closest('[data-wish-add]');if(add){openWishmapForm(add.dataset.wishAdd);return}
- const action=e.target.closest('[data-wish-action]');if(!action)return;
+ const action=e.target.closest('[data-wish-action]');if(!action||action.disabled)return;
  const id=action.dataset.id,act=action.dataset.wishAction;
+ if(act==='delete'&&!confirm('Удалить эту запись у вас обоих?'))return;
+ setBusy(action,true);
  try{
-  if(act==='delete'){if(!confirm('Удалить эту запись у вас обоих?'))return;await api('/wishmap/'+id,{method:'DELETE'});}
+  if(act==='delete')await api('/wishmap/'+id,{method:'DELETE'});
   if(act==='step')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({progress:Number(action.dataset.progress)})});
   if(act==='complete')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({completed:action.closest('.wishmap-card').querySelector('[data-wish-action="complete"]').textContent==='Исполнено'})});
   if(act==='task')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({completed:action.dataset.completed==='1'})});
   if(act==='claim')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({claimed:action.dataset.claimed==='1'})});
   await loadWishmap();
- }catch(err){toast(err.message)}
+ }catch(err){toast(err.message)}finally{if(action.isConnected)setBusy(action,false)}
 });
 
 async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
