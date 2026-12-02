@@ -1352,7 +1352,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
 }
 
 function groupMenuMarkup(env: Env) {
-  const botUrl = "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "");
+  const botUrl = "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "") + "?start=group_menu";
   return { inline_keyboard: [
     [{ text: "✨ Подобрать идею", callback_data: "gmenu:ideas" }, { text: "📅 Общие планы", callback_data: "gmenu:plans" }],
     [{ text: "Открыть приложение", url: botUrl }, { text: "Помощь", callback_data: "gmenu:help" }]
@@ -1392,7 +1392,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
     const message = rows.length
       ? "Ближайшие общие планы:\n\n" + rows.map(row => "• " + row.day + " — " + String(row.title || row.note || "План без названия").slice(0, 180) + (row.status ? " (" + row.status + ")" : "")).join("\n")
       : "Пока нет ближайших планов. Нажмите «Открыть приложение», чтобы выбрать дату и составить программу выходного.";
-    await tgSend(env, Number(chat.id), message, { inline_keyboard: [[{ text: "Открыть приложение", url: "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "") }]] });
+    await tgSend(env, Number(chat.id), message, { inline_keyboard: [[{ text: "Открыть приложение", url: "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "") + "?start=group_menu" }]] });
     return true;
   }
   try {
@@ -1627,7 +1627,7 @@ async function webhook(req: Request, env: Env) {
     return new Response("ok");
   }
   if (msg?.text?.startsWith("/start") && msg.chat?.type === "private") {
-    const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && /^\w+$/.test(arg) ? `?join=${arg}` : "");
+    const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && arg !== "group_menu" && /^\w+$/.test(arg) ? `?join=${arg}` : "");
     await tgSetMenuButton(env, msg.chat.id);
     await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.\n\nТеперь приложение всегда доступно через кнопку «Открыть приложение» в меню чата — команду /start каждый раз вводить не нужно.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
   }
