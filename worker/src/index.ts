@@ -2,6 +2,7 @@ import { extractGroupTask, isTaskIntent } from "./task-parser";
 import { extractCouplePreference } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
+import { isDay } from "./date-utils";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
@@ -14,7 +15,7 @@ async function hmac(key: Uint8Array<ArrayBuffer>, msg: string) {
   return new Uint8Array<ArrayBuffer>(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
 }
 const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
-const isDay = (s: unknown): s is string => { if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s + "T00:00:00.000Z"); return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+
 const dnum = (s: string) => Math.floor(Date.parse(s) / 864e5);
 const iso = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
 const todayN = () => Math.floor(Date.now() / 864e5);
