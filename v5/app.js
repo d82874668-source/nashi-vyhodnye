@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const state={month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,initData:window.Telegram?.WebApp?.initData||''};
+const state={month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',initData:window.Telegram?.WebApp?.initData||''};
 const cycleStart=()=>state.pair?.start_date||'2026-11-28';
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const parse=s=>new Date(s+'T12:00:00');
@@ -86,5 +86,51 @@ function profile(){const mate=(state.pair?.members||[]).find(x=>x.tg_id!==state.
 $('#profileBtn').onclick=()=>state.me?profile():requireTelegram();
 document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));document.getElementById(b.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'})});
 document.querySelectorAll('[data-scroll]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.scroll)?.scrollIntoView({behavior:'smooth'}));
-async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadMemories()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
+
+const wishKinds=[['wish','Желания'],['memory','Воспоминания'],['place','Места'],['task','Задания'],['reward','Награды']];
+async function loadWishmap(){state.wishItems=await api('/wishmap');renderWishmap()}
+function wishDate(s){return s?parse(s).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}):''}
+function renderWishmap(){
+ const root=$('#wishmapContent');if(!root)return;
+ const kind=state.wishTab||'wish',items=(state.wishItems||[]).filter(x=>x.kind===kind);
+ const labels={wish:'мечты',memory:'воспоминания',place:'места',task:'задания',reward:'награды'};
+ root.innerHTML='<div class="wishmap-tabs">'+wishKinds.map(x=>'<button class="wishmap-tab '+(x[0]===kind?'active':'')+'" data-wish-tab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'+
+ '<div class="wishmap-toolbar"><div><span class="eyebrow">ВАША ОБЩАЯ КОЛЛЕКЦИЯ</span><p>'+items.length+' '+labels[kind]+' · видно вам обоим</p></div><button class="wishmap-add" data-wish-add="'+kind+'">＋ Добавить</button></div>'+
+ (items.length?'<div class="wishmap-list">'+items.map(x=>{
+ const image=x.image_url?'<img class="wishmap-image" src="'+esc(x.image_url)+'" alt="" loading="lazy">':'';
+ const meta=[x.category,wishDate(x.target_date)].filter(Boolean).join(' · ');
+ const progress=Math.max(0,Math.min(100,Number(x.progress)||0));
+ const status=x.kind==='reward'?(x.claimed?'Получено':'Награда за '+(x.cost||0)+' монет'):x.kind==='task'?(x.completed?'Выполнено':'Можно выполнить вместе'):x.kind==='wish'?(x.completed?'Исполнено':progress+'% выполнено'):meta;
+ return '<article class="wishmap-card">'+image+'<div class="wishmap-card-body"><div class="wishmap-card-top"><strong>'+esc(x.title)+'</strong><button class="wishmap-delete" title="Удалить" data-wish-action="delete" data-id="'+x.id+'">×</button></div>'+(x.description?'<p>'+esc(x.description)+'</p>':'')+(meta&&x.kind!=='reward'&&x.kind!=='task'?'<small>'+esc(meta)+'</small>':'')+
+ (x.kind==='wish'?'<div class="wishmap-progress"><span style="width:'+progress+'%"></span></div><div class="wishmap-progress-row"><small>'+status+'</small><div><button data-wish-action="step" data-id="'+x.id+'" data-progress="'+Math.min(100,progress+25)+'">+25%</button><button data-wish-action="complete" data-id="'+x.id+'">'+(x.completed?'Вернуть':'Исполнено')+'</button></div></div>':'')+
+ (x.kind==='task'?'<div class="wishmap-actions"><button data-wish-action="task" data-id="'+x.id+'" data-completed="'+(x.completed?0:1)+'">'+(x.completed?'Вернуть задание':'Отметить выполненным')+'</button></div>':'')+
+ (x.kind==='reward'?'<div class="wishmap-actions"><button data-wish-action="claim" data-id="'+x.id+'" data-claimed="'+(x.claimed?0:1)+'">'+(x.claimed?'Вернуть в список':'Мы это получили')+'</button></div>':'')+
+ '</div></article>';
+ }).join('')+'</div>':'<div class="wishmap-empty"><span>✧</span><strong>Пока здесь пусто</strong><p>Добавьте первые '+labels[kind]+', чтобы собирать вашу общую историю.</p></div>')
+}
+function openWishmapForm(kind){
+ const titles={wish:'Новое желание',memory:'Новое воспоминание',place:'Новое место',task:'Новое задание',reward:'Новая награда'};
+ const extra=kind==='reward'?'<label>Стоимость в монетах<input id="wmCost" type="number" min="0" max="1000000" value="50"></label>':'';
+ const category=kind==='wish'||kind==='place'?'<label>Категория<input id="wmCategory" maxlength="60" placeholder="Например, путешествия, дом, романтика"></label>':'';
+ const date=kind==='wish'||kind==='place'||kind==='memory'?'<label>Дата или срок<input id="wmDate" type="date"></label>':'';
+ overlay('<span class="eyebrow">НАША КАРТА ЖЕЛАНИЙ</span><h2>'+titles[kind]+'</h2><form id="wishmapForm" class="modal-form"><label>Название<input id="wmTitle" required maxlength="120" placeholder="'+(kind==='wish'?'О чём мечтаете вместе?':'Название')+'"></label><label>Подробности<textarea id="wmDescription" rows="3" maxlength="1000" placeholder="Добавьте детали, чтобы не забыть"></textarea></label>'+category+date+'<label>Ссылка на фото (необязательно)<input id="wmImage" type="url" placeholder="https://…"></label>'+extra+'<button class="primary-btn" type="submit">Сохранить <span>↗</span></button></form><button class="quiet-btn" id="wmCancel">Отмена</button>');
+ $('#wmCancel').onclick=closeModal;
+ $('#wishmapForm').onsubmit=async e=>{e.preventDefault();const b=e.submitter;setBusy(b,true);try{await api('/wishmap',{method:'POST',body:JSON.stringify({kind,title:$('#wmTitle').value,description:$('#wmDescription').value,category:$('#wmCategory')?.value||'',target_date:$('#wmDate')?.value||null,image_url:$('#wmImage').value,cost:Number($('#wmCost')?.value||0)})});closeModal();await loadWishmap();toast('Добавлено в вашу общую карту')}catch(err){toast(err.message)}finally{setBusy(b,false)}};
+}
+document.addEventListener('click',async e=>{
+ const tab=e.target.closest('[data-wish-tab]');if(tab){state.wishTab=tab.dataset.wishTab;renderWishmap();return}
+ const add=e.target.closest('[data-wish-add]');if(add){openWishmapForm(add.dataset.wishAdd);return}
+ const action=e.target.closest('[data-wish-action]');if(!action)return;
+ const id=action.dataset.id,act=action.dataset.wishAction;
+ try{
+  if(act==='delete'){if(!confirm('Удалить эту запись у вас обоих?'))return;await api('/wishmap/'+id,{method:'DELETE'});}
+  if(act==='step')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({progress:Number(action.dataset.progress)})});
+  if(act==='complete')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({completed:action.closest('.wishmap-card').querySelector('[data-wish-action="complete"]').textContent==='Исполнено'})});
+  if(act==='task')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({completed:action.dataset.completed==='1'})});
+  if(act==='claim')await api('/wishmap/'+id,{method:'PUT',body:JSON.stringify({claimed:action.dataset.claimed==='1'})});
+  await loadWishmap();
+ }catch(err){toast(err.message)}
+});
+
+async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadMemories(),loadWishmap().catch(e=>toast('Карта желаний: '+e.message))]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 renderIdeas();boot();
