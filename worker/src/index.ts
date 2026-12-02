@@ -736,15 +736,18 @@ function extractGroupTask(text: string): {title:string; dueAt:number}|null {
   else {
     const days:Record<string,number>={воскресенье:0,воскресенья:0,понедельник:1,понедельника:1,вторник:2,вторника:2,среда:3,среды:3,среду:3,четверг:4,четверга:4,пятница:5,пятницы:5,пятницу:5,суббота:6,субботы:6,субботу:6};
     const wd=raw.match(/\b(?:в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/i);
-    if(wd){let delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;if(delta===0)delta=7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
+    if(wd){const delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
   }
   if(!matched)return null;
   const title=raw.replace(/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b[:,]?/ig,"")
     .replace(/\b(сегодня|завтра|послезавтра|в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/ig,"")
     .replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
   if(title.length<4)return null;
-  const dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);
-  if(dueAt<=Math.floor(Date.now()/1000))return null;
+  let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);
+  if(dueAt<=Math.floor(Date.now()/1000)){
+    if(wd && target.getTime()===Date.UTC(get("year"),get("month")-1,get("day"))){target.setUTCDate(target.getUTCDate()+7);dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);}
+    else return null;
+  }
   return {title:title.charAt(0).toLocaleUpperCase("ru")+title.slice(1),dueAt};
 }
 
@@ -842,7 +845,15 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const author = String(msg.from.first_name||"").slice(0,80);
   const task = extractGroupTask(clean);
   if(task){
-    await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by,chat_id) VALUES(?,?,?,?,?)").bind(Number(binding.pair_id),task.title,task.dueAt,Number(msg.from.id),String(msg.chat.id)).run();
+    const messageId=Number(msg.message_id||0);
+    const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
+    if(!lock.meta.changes)return true;
+    try {
+      await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by,chat_id) VALUES(?,?,?,?,?)").bind(Number(binding.pair_id),task.title,task.dueAt,Number(msg.from.id),String(msg.chat.id)).run();
+    } catch(e) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
+      throw e;
+    }
     const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(task.dueAt*1000));
     const answer="Добавила в общие заметки: «"+task.title+"». Напомню в этом чате "+when+". Заметку можно изменить или удалить в приложении.";
     await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)).run();
