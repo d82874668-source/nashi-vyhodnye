@@ -4,7 +4,7 @@ compatibility_date = "2024-12-01"
 workers_dev = true
 
 [vars]
-BOT_USERNAME = "KatushaWeekendBot"
+BOT_USERNAME = "KatushaPlansBot"
 WEBAPP_URL = "https://nashi-vyhodnye.d82874668.workers.dev"
 
 [[d1_databases]]
