@@ -3,6 +3,7 @@ import { extractCouplePreference } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
+import { verifyTelegramInitData } from "./telegram-auth";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
@@ -26,16 +27,17 @@ async function auth(req: Request, env: Env) {
   const init = req.headers.get("X-Init-Data") || "", dev = req.headers.get("X-Dev-User") || "";
   let u: { id: number; first_name?: string };
   if (env.BOT_TOKEN && init) {
-    const p = new URLSearchParams(init), h = p.get("hash") || ""; p.delete("hash");
-    const check = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
-    const secret = await hmac(enc.encode("WebAppData"), env.BOT_TOKEN);
-    if (hex(await hmac(secret, check)) !== h) throw new HttpErr(401, "Неверная подпись Telegram");
-    const authDate = Number(p.get("auth_date")), now = Date.now() / 1000;
-    if (!Number.isFinite(authDate) || authDate > now + 300 || now - authDate > 86400) throw new HttpErr(401, "Сессия устарела, откройте приложение заново");
-    u = JSON.parse(p.get("user") || "{}");
-    if (!Number.isSafeInteger(u.id) || u.id <= 0) throw new HttpErr(401, "Некорректные данные Telegram");
-  } else if (env.DEV_MODE === "1" && /^\d+$/.test(dev)) u = { id: Number(dev), first_name: "Пользователь " + dev };
-  else throw new HttpErr(401, "Нужна авторизация через Telegram");
+    try {
+      u = await verifyTelegramInitData(init, env.BOT_TOKEN);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "Expired Telegram session") throw new HttpErr(401, "Сессия устарела, откройте приложение заново");
+      if (message === "Invalid Telegram signature") throw new HttpErr(401, "Неверная подпись Telegram");
+      throw new HttpErr(401, "Некорректные данные Telegram");
+    }
+  } else if (env.DEV_MODE === "1" && /^\\d+$/.test(dev) && Number.isSafeInteger(Number(dev)) && Number(dev) > 0) {
+    u = { id: Number(dev), first_name: "Пользователь " + dev };
+  } else throw new HttpErr(401, "Нужна авторизация через Telegram");
   await env.DB.prepare("INSERT OR IGNORE INTO users(tg_id,name) VALUES(?,?)").bind(u.id, u.first_name || "").run();
   return (await env.DB.prepare("SELECT * FROM users WHERE tg_id=?").bind(u.id).first()) as any;
 }
