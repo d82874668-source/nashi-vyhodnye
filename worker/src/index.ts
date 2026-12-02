@@ -477,7 +477,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     ];
     const disliked = couplePreferences.filter(x=>x.kind==="dislike"||x.kind==="avoid").map(x=>String(x.value));
     const lowRated = coupleReviews.filter(x=>Number(x.rating)<=6).map(x=>String(x.name));
-    const normalizePreference = (value:unknown) => String(value||"").toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g,"").replace(/\\s+/g," ").trim();
+    const normalizePreference = (value:unknown) => String(value||"").toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g,"").replace(/\s+/g," ").trim();
     const matchesPreference = (placeName:string, values:string[]) => values.some(value => {
       const a=normalizePreference(placeName), b=normalizePreference(value);
       return b.length>=3 && (a.includes(b)||b.includes(a));
@@ -680,15 +680,37 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     // Deterministic fallback: still return a useful, verified shortlist if every AI provider times out.
     const fallbackDays: any[] = [];
     const usedFallbackCategories = new Set<string>();
+    const fallbackBudgetText = String(str(body.budget, 100) || couplePreferences.find(x => x.kind === "budget")?.value || "").toLocaleLowerCase("ru");
+    const fallbackPrefersLowCost = /бюджет|эконом|недорог|дешев|бесплат|минимал/.test(fallbackBudgetText);
+    const fallbackRanked = found.map((venue, index) => {
+      let score = 0;
+      if (configuredCats.includes(venue.category)) score += 3;
+      if (weatherCats.includes(venue.category)) score += 4;
+      if (pref === "romantic" && ["restaurant","cafe","spa","museum","park","zoo","horse_riding"].includes(venue.category)) score += 2;
+      if (pref === "active" && ["karting","quad_bikes","bowling","ice_rink","climbing","escape_room","pc_club","paintball"].includes(venue.category)) score += 2;
+      if (pref === "calm" && ["spa","spa_center","sauna","bathhouse","massage","museum","aquarium","cinema","pottery"].includes(venue.category)) score += 2;
+      if (fallbackPrefersLowCost && venue.fee === "бесплатно") score += 4;
+      if (fallbackPrefersLowCost && venue.fee && venue.fee !== "бесплатно") score -= 1;
+      const review = coupleReviews.find((entry: any) => normalizePreference(entry.name) === normalizePreference(venue.name));
+      if (review && Number(review.rating) >= 9) score += 4;
+      else if (review && Number(review.rating) >= 8) score += 2;
+      if (venue.verification_status === "verified") score += 1;
+      if (venue.is_approx) score -= 1;
+      const distanceKm = haversineKm({ lat: c.lat, lon: c.lon }, { lat: Number(venue.lat), lon: Number(venue.lon) });
+      if (distanceKm !== null && distanceKm <= 5) score += 2;
+      else if (distanceKm !== null && distanceKm <= 10) score += 1;
+      return { venue, score, index };
+    }).sort((a, b) => b.score - a.score || a.index - b.index).map(x => x.venue);
+    const fallbackDayParts = ["Утро", "День", "Вечер"];
     for (const day of scheduledRestDays) {
       const items: any[] = [];
-      for (const venue of found) {
+      for (const venue of fallbackRanked) {
         if (items.length >= 3) break;
         if (usedFallbackCategories.has(venue.category)) continue;
         if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day)) continue;
         if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)) continue;
         usedFallbackCategories.add(venue.category);
-        items.push({ time: items.length === 0 ? "День" : items.length === 1 ? "После обеда" : "Вечер", place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
+        items.push({ time: fallbackDayParts[items.length], place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
       }
       if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: pair.lat, lon: pair.lon }));
     }
