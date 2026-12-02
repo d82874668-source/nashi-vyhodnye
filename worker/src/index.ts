@@ -976,6 +976,28 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   return true;
 }
 
+async function handlePrivateVoiceMessage(env: Env, msg: any): Promise<boolean> {
+  if (msg?.chat?.type !== "private" || msg.from?.is_bot || !msg.from?.id || !msg.voice) return false;
+  const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
+  if (!user?.pair_id) { await tgSend(env, Number(msg.chat.id), "Сначала откройте «Наши выходные» и подключитесь к своей паре. После этого я смогу помогать голосом."); return true; }
+  let transcript = "";
+  try { transcript = await transcribeTelegramVoice(env, msg.voice); }
+  catch (error) { await tgSend(env, Number(msg.chat.id), error instanceof Error ? error.message : "Не получилось распознать голосовое. Попробуйте ещё раз."); return true; }
+  const messageId = Number(msg.message_id || 0);
+  const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id), messageId).run();
+  if (!lock.meta.changes) return true;
+  const task = extractGroupTask(transcript);
+  if (task) {
+    try { await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(Number(user.pair_id), task.title, task.dueAt, Number(msg.from.id)).run(); }
+    catch (error) { await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run(); throw error; }
+    const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(task.dueAt * 1000));
+    await tgSend(env, Number(msg.chat.id), "Распознала: «" + transcript.slice(0, 500) + "»\n\nДобавила в общие заметки: «" + task.title + "». Напоминание придёт вам обоим в личные сообщения: " + when + ".");
+    return true;
+  }
+  const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), transcript);
+  await tgSend(env, Number(msg.chat.id), "Распознала: «" + transcript.slice(0, 500) + "»\n\n" + answer);
+  return true;
+}
 async function webhook(req: Request, env: Env) {
   if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
   const upd: any = await req.json(), msg = upd.message;
@@ -985,6 +1007,7 @@ async function webhook(req: Request, env: Env) {
     await tgSend(env,msg.chat.id,"Код для подключения общего чата:\n\n"+linked.code+"\n\nДобавьте меня в ваш групповой чат и отправьте там:\n/linkchat "+linked.code+"\n\nКод действует 10 минут и привязывает только чат, в котором вы сами отправите команду.");
     return new Response("ok");
   }
+  if (msg?.voice && msg.chat?.type === "private" && await handlePrivateVoiceMessage(env,msg)) return new Response("ok");
   if (msg && await handleCoupleGroupMessage(env,msg)) return new Response("ok");
   // One-off reminder delivery test, callable only by configured admins in a private chat.
   if (msg?.text?.trim().split("@")[0] === "/testreminders" && msg.chat?.type === "private" &&
