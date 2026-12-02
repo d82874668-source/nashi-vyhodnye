@@ -901,3 +901,31 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
   .important-dates-feature>#addImportantDate{padding:7px 9px;font-size:10px}
 }
 
+
+
+/* Compact navigation and collapsible content sections */
+.compact-controls{display:flex;justify-content:flex-end;align-items:center;margin:-8px 0 14px}
+.compact-global-toggle,.section-collapse-toggle,.feature-collapse-toggle{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line,rgba(80,92,78,.18));background:rgba(255,255,255,.58);color:var(--muted,#667064);border-radius:999px;padding:7px 11px;font:600 11px Manrope,sans-serif;cursor:pointer;white-space:nowrap;transition:background .2s,border-color .2s,color .2s}
+.compact-global-toggle:hover,.section-collapse-toggle:hover,.feature-collapse-toggle:hover{background:rgba(255,255,255,.9);border-color:var(--accent,#87977f);color:var(--ink,#29352c)}
+.compact-chevron{display:inline-block;font-size:15px;line-height:10px;transition:transform .2s}
+.section-collapse-toggle[aria-expanded="true"] .compact-chevron,.feature-collapse-toggle[aria-expanded="true"] .compact-chevron,.compact-global-toggle[aria-expanded="true"] .compact-chevron{transform:rotate(180deg)}
+.section-head .section-collapse-toggle{flex:0 0 auto;margin-left:10px}
+.planner-top .section-collapse-toggle{margin-left:auto}
+.section.is-collapsed>:not(.section-head){display:none!important}
+.planner-section.is-collapsed>:nth-child(n+4){display:none!important}
+.planner-section.is-collapsed{padding-bottom:20px}
+.couple-feature-head{align-items:center}
+.couple-feature-head .feature-collapse-toggle{flex:0 0 auto;margin-left:auto}
+#pollsPanel.feature-collapsed>#pollsList,#tripChecklistPanel.feature-collapsed>#checklistList{display:none!important}
+.important-dates-panel:not([open])>#importantDatesList{display:none!important}
+@media(max-width:650px){
+ .compact-controls{margin:-5px 0 10px}
+ .section-head .section-collapse-toggle{padding:6px 9px;font-size:10px;margin-left:5px}
+ .section-head{gap:8px}
+ .feature-collapse-toggle{padding:6px 9px;font-size:10px}
+}
+@media(max-width:390px){
+ .section-head .section-collapse-toggle{font-size:0;gap:0;width:30px;height:30px;padding:0}
+ .section-head .section-collapse-toggle .compact-chevron{font-size:17px}
+ .compact-global-toggle{font-size:10px}
+}
