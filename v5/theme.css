@@ -415,3 +415,25 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .plan-delete-btn{color:#a65b55}
 .plan-actions .vote-btn{margin:0}
 @media(max-width:520px){.plan-actions{justify-content:flex-start}.plan-edit-btn,.plan-delete-btn{padding:8px 9px;font-size:10px}.plan-actions .vote-btn{padding:9px 10px;font-size:10px}}
+
+
+/* Shared plan actions — match the soft, rounded app controls */
+.plan-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px}
+.plan-actions .plan-edit-btn,
+.plan-actions .plan-delete-btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:36px;padding:9px 14px;border:1px solid transparent;
+  border-radius:999px;background:#e8eee6;color:#456653;
+  font:700 10px/1.2 Manrope,"DM Sans",sans-serif;letter-spacing:.1px;
+  box-shadow:none;transition:background .18s ease,transform .18s ease;
+}
+.plan-actions .plan-delete-btn{background:#f3e9e4;color:#a56f60}
+.plan-actions .plan-edit-btn:hover{background:#dce7dc}
+.plan-actions .plan-delete-btn:hover{background:#edddd6}
+.plan-actions .plan-edit-btn:active,
+.plan-actions .plan-delete-btn:active{transform:scale(.97)}
+.plan-actions .vote-btn{margin:0;min-height:36px;padding:9px 14px;border-radius:999px}
+@media(max-width:650px){
+ .plan-actions{justify-content:flex-start;gap:7px}
+ .plan-actions .plan-edit-btn,.plan-actions .plan-delete-btn,.plan-actions .vote-btn{min-height:34px;padding:8px 12px;font-size:10px}
+}
