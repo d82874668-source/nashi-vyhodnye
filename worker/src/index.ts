@@ -614,14 +614,17 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             items.push(addVenue(venue, String(item.time || "В течение дня"), String(item.reason || "Подходит под ваши предпочтения и условия погоды.")));
             if (items.length >= 3) break;
           }
-          // Complete thin AI plans with distinct real venues instead of leaving a whole day empty.
+          // Complete thin AI plans with distinct real venues instead of leaving empty dayparts.
+          const usedDayParts = new Set(items.map((item: any) => /утр/i.test(item.time) ? "Утро" : /день|после обеда/i.test(item.time) ? "День" : /веч|ноч/i.test(item.time) ? "Вечер" : ""));
           for (const venue of found) {
             if (items.length >= 3) break;
             if (dayCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
-            if (nightlifeCategories.has(venue.category) && items.length < 2) continue;
+            if (nightlifeCategories.has(venue.category) && usedDayParts.has("Вечер")) continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
-            const time = dayPartTimes[items.length];
+            const time = dayPartTimes.find(part => !usedDayParts.has(part));
+            if (!time) break;
             dayCategories.add(venue.category);
+            usedDayParts.add(time);
             if (["cafe","restaurant"].includes(venue.category)) globalLimitedCategories.add(venue.category);
             items.push(addVenue(venue, time, "Дополнительная идея из реального каталога мест, подобранная с учётом погоды и ваших предпочтений."));
           }
