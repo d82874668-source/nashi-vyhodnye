@@ -1411,7 +1411,6 @@ async function tgAnswerCallback(env: Env, callbackId: string, text?: string) {
 
 const MOVIE_GENRES = ["Комедия","Драма","Фантастика","Триллер","Детектив","Ужасы","Приключения","Мелодрама","Боевик","Анимация","Любой жанр"];
 const MOVIE_COUNTRIES = ["США","Россия","Южная Корея","Великобритания","Франция","Япония","Турция","Любая страна"];
-const MOVIE_FORMATS = [{label:"Фильм",value:"movie"},{label:"Сериал",value:"tv-series"},{label:"И фильм, и сериал",value:"any"}];
 async function ensureMoviePickerTable(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS movie_picker_state (
     chat_id TEXT NOT NULL, user_id INTEGER NOT NULL, step TEXT NOT NULL,
@@ -1439,7 +1438,7 @@ function moviePickerKeyboard(step:string) {
 async function startMoviePicker(env:Env,chatId:number,userId:number) {
   await ensureMoviePickerTable(env);
   await env.DB.prepare("INSERT INTO movie_picker_state(chat_id,user_id,step) VALUES(?,?,'genre') ON CONFLICT(chat_id,user_id) DO UPDATE SET step='genre',genre=NULL,country=NULL,format=NULL,updated_at=CURRENT_TIMESTAMP").bind(String(chatId),userId).run();
-  await tgSend(env,chatId,"🍿 Давай выберем кино на вечер!\n\n**1 из 3.** Какой жанр хочется посмотреть?",moviePickerKeyboard("genre"));
+  await tgSend(env,chatId,"🍿 Давай выберем кино на вечер!\n\n1 из 3. Какой жанр хочется посмотреть?",moviePickerKeyboard("genre"));
 }
 async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   const data=String(q?.data||"");
@@ -1459,13 +1458,13 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   if(step==="genre" && state.step==="genre"){
     const index=Number(value); if(!Number.isInteger(index)||!MOVIE_GENRES[index]) return true;
     await env.DB.prepare("UPDATE movie_picker_state SET genre=?,step='country',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(MOVIE_GENRES[index],String(chat.id),userId).run();
-    await tgSend(env,Number(chat.id),"**2 из 3.** Из какой страны фильмы предпочитаешь?",moviePickerKeyboard("country"));
+    await tgSend(env,Number(chat.id),"2 из 3. Из какой страны фильмы предпочитаешь?",moviePickerKeyboard("country"));
     return true;
   }
   if(step==="country" && state.step==="country"){
     const index=Number(value); if(!Number.isInteger(index)||!MOVIE_COUNTRIES[index]) return true;
     await env.DB.prepare("UPDATE movie_picker_state SET country=?,step='format',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(MOVIE_COUNTRIES[index],String(chat.id),userId).run();
-    await tgSend(env,Number(chat.id),"**3 из 3.** Что выбираем на вечер?",moviePickerKeyboard("format"));
+    await tgSend(env,Number(chat.id),"3 из 3. Что выбираем на вечер?",moviePickerKeyboard("format"));
     return true;
   }
   if(step==="format" && state.step==="format" && ["movie","tv-series","any"].includes(value)){
@@ -1506,7 +1505,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
         const desc=String(x.shortDescription||x.description||"").replace(/<[^>]*>/g,"").slice(0,230);
         return (i+1)+". "+name+" ("+year+") — "+kind+"\n⭐ Кинопоиск: "+rating+"/10\n"+(desc?desc+"\n":"")+"https://www.kinopoisk.ru/film/"+x.id+"/";
       });
-      await tgSend(env,Number(chat.id),"🍿 **Вот что можно посмотреть сегодня:**\n\n"+lines.join("\n\n"),{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});
+      await tgSend(env,Number(chat.id),"🍿 Вот что можно посмотреть сегодня:\n\n"+lines.join("\n\n"),{inline_keyboard:[[{text:"Подобрать ещё",callback_data:"movie:restart"}]]});
     }catch(error){
       console.error("Movie picker failed",error);
       await tgSend(env,Number(chat.id),"Не удалось получить подборку из Кинопоиска. Попробуй чуть позже.");
@@ -1775,9 +1774,8 @@ async function webhook(req: Request, env: Env) {
     await tgSend(env,msg.chat.id,"Код для подключения общего чата:\n\n"+linked.code+"\n\nДобавьте меня в ваш групповой чат и отправьте там:\n/linkchat "+linked.code+"\n\nКод действует 10 минут и привязывает только чат, в котором вы сами отправите команду.");
     return new Response("ok");
   }
-  if (msg?.chat?.type === "private" && /^\/(help|plan|ideas)(?:@\w+)?(?:\s|$)/i.test(String(msg.text || ""))) {
+  if (msg?.chat?.type === "private" && /^\/(help|plan|ideas|movie)(?:@\w+)?(?:\s|$)/i.test(String(msg.text || ""))) {
     const command = String(msg.text).trim().split(/[\s@]/)[0].toLowerCase();
-    if (command === "/movie") { await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id)); return new Response("ok"); }
     if (command === "/movie") { await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id)); return new Response("ok"); }
     if (command === "/help") {
       await tgSetMenuButton(env, msg.chat.id);
