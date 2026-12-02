@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractGroupTask, isTaskIntent } from "../src/task-parser.ts";
+import { extractCoupleHistoryEvent } from "../src/couple-preferences.ts";
 
 const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
@@ -170,4 +171,21 @@ test("matches adjective and noun forms across partners", () => {
     normalizeImplicitSignalKey("шумные клубы"),
     normalizeImplicitSignalKey("шумный клуб")
   );
+});
+
+
+test("remembers why the couple chose a place", () => {
+  assert.deepEqual(extractCoupleHistoryEvent("Мы выбрали Sea Breeze, потому что там можно спокойно гулять у моря"), {
+    event: "chosen", option: "Sea Breeze", reason: "там можно спокойно гулять у моря"
+  });
+});
+
+test("remembers why an option was rejected", () => {
+  assert.deepEqual(extractCoupleHistoryEvent("Мы отказались от шумного клуба, потому что хотелось спокойно отдохнуть"), {
+    event: "rejected", option: "шумного клуба", reason: "хотелось спокойно отдохнуть"
+  });
+});
+
+test("does not infer a decision reason without an explicit reason", () => {
+  assert.equal(extractCoupleHistoryEvent("Мы выбрали Sea Breeze"), null);
 });
