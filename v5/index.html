@@ -112,6 +112,18 @@
     <div class="couple-feature-head"><div><span class="eyebrow">РЕШАЕМ ВМЕСТЕ</span><h3>Выбираем вдвоём</h3><p>Предложите варианты и проголосуйте независимо друг от друга.</p></div><button class="outline-btn" id="addPoll">+ Опрос</button></div>
     <div id="pollsList" class="couple-list"><div class="empty-state">Загружаем варианты…</div></div>
   </div>
+  <div class="couple-feature" id="placeReviewsPanel">
+    <div class="couple-feature-head"><div><span class="eyebrow">НАШ ОПЫТ</span><h3>Оценки мест</h3><p>Сохраняйте впечатления по шкале от 1 до 10 — Катюша будет учитывать их в рекомендациях.</p></div></div>
+    <form id="placeReviewForm" class="modal-form">
+      <label>Название места<input id="placeReviewName" maxlength="160" required placeholder="Например, ресторан Высоцкий"></label>
+      <label>Город<input id="placeReviewCity" maxlength="100" placeholder="Екатеринбург"></label>
+      <label>Адрес<input id="placeReviewAddress" maxlength="240" placeholder="Улица Пушкина, 60"></label>
+      <label>Оценка<select id="placeReviewRating"><option value="10">10 — восторг</option><option value="9">9 — очень понравилось</option><option value="8">8 — хорошо</option><option value="7">7 — нормально</option><option value="6">6 — скорее не понравилось</option><option value="5" selected>5 — не понравилось</option><option value="4">4 — плохо</option><option value="3">3 — очень плохо</option><option value="2">2 — ужасно</option><option value="1">1 — больше не вернёмся</option></select></label>
+      <label>Что понравилось или нет<textarea id="placeReviewComment" rows="3" maxlength="1200" placeholder="Например: не понравились интерьер и меню…"></textarea></label>
+      <button class="primary-btn" type="submit">Сохранить оценку</button><p id="placeReviewFeedback" aria-live="polite"></p>
+    </form>
+    <div id="placeReviewsList" class="couple-list"><div class="empty-state">Загружаем ваши оценки…</div></div>
+  </div>
   <div class="couple-feature" id="tripChecklistPanel">
     <div class="couple-feature-head"><div><span class="eyebrow">ПЕРЕД ПОЕЗДКОЙ</span><h3>Список сборов</h3><p>Общий чек-лист: отмечайте то, что уже готово.</p></div><button class="outline-btn" id="addChecklistItem">+ Пункт</button></div>
     <div id="checklistList" class="couple-list"><div class="empty-state">Загружаем список…</div></div>
