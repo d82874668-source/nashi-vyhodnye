@@ -1,5 +1,6 @@
 import { extractGroupTask, isTaskIntent } from "./task-parser";
 import { extractCouplePreference } from "./couple-preferences";
+import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
@@ -595,6 +596,20 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (!result.meta.changes) throw new HttpErr(404,"Воспоминание не найдено");
     return json({ok:true});
   }
+  if (m === "GET" && path === "/place-reviews") return json((await db.prepare("SELECT * FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC").bind(pairOf(u)).all()).results);
+  if (m === "POST" && path === "/place-reviews") {
+    const rating=Number(body.rating), name=str(body.name,120,true), city=str(body.city,100), address=str(body.address,200), comment=str(body.comment,1000);
+    if(!Number.isInteger(rating)||rating<1||rating>10)throw new HttpErr(400,"Оценка должна быть от 1 до 10");
+    const existing:any=await db.prepare("SELECT id FROM place_reviews WHERE pair_id=? AND lower(name)=lower(?) AND lower(city)=lower(?) AND lower(address)=lower(?)").bind(pairOf(u),name,city,address).first();
+    if(existing) await db.prepare("UPDATE place_reviews SET rating=?,comment=?,updated_at=CURRENT_TIMESTAMP,created_by=? WHERE id=? AND pair_id=?").bind(rating,comment,u.tg_id,existing.id,pairOf(u)).run();
+    else await db.prepare("INSERT INTO place_reviews(pair_id,name,city,address,rating,comment,created_by) VALUES(?,?,?,?,?,?,?)").bind(pairOf(u),name,city,address,rating,comment,u.tg_id).run();
+    return json({ok:true,updated:!!existing});
+  }
+  if (m === "DELETE" && (g=path.match(/^\\/place-reviews\\/(\\d+)$/))) {
+    const result=await db.prepare("DELETE FROM place_reviews WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Оценка не найдена");
+    return json({ok:true});
+  }
   if (m === "GET" && path === "/important-dates") return json((await db.prepare("SELECT * FROM important_dates WHERE pair_id=? ORDER BY event_date,id").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/important-dates") {
     if (!isDay(body.event_date)) throw new HttpErr(400,"Укажите корректную дату");
@@ -779,6 +794,16 @@ async function createChatLinkCode(env: Env, tgId: number) {
 
 async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId: number, userName: string, question: string): Promise<string> {
   const db = env.DB;
+  const parsedReview = extractPlaceReview(question);
+  if (parsedReview) {
+    const existing:any=await db.prepare("SELECT id FROM place_reviews WHERE pair_id=? AND lower(name)=lower(?) AND lower(city)=lower(?) AND lower(address)=lower(?)").bind(pairId,parsedReview.name,parsedReview.city,parsedReview.address).first();
+    if(existing) await db.prepare("UPDATE place_reviews SET rating=?,comment=?,updated_at=CURRENT_TIMESTAMP,created_by=? WHERE id=? AND pair_id=?").bind(parsedReview.rating,parsedReview.comment,tgId,existing.id,pairId).run();
+    else await db.prepare("INSERT INTO place_reviews(pair_id,name,city,address,rating,comment,created_by) VALUES(?,?,?,?,?,?,?)").bind(pairId,parsedReview.name,parsedReview.city,parsedReview.address,parsedReview.rating,parsedReview.comment,tgId).run();
+    const reply="Сохранила вашу оценку: «"+parsedReview.name+"» — "+parsedReview.rating+"/10"+(parsedReview.comment?". "+parsedReview.comment:"")+". Буду учитывать её, когда буду советовать места.";
+    await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,tgId,question.slice(0,1500)).run();
+    await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'assistant',?)").bind(String(chatId),pairId,0,reply).run();
+    return reply;
+  }
   await db.prepare("CREATE TABLE IF NOT EXISTS couple_preferences (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,value))").run();
   const capturedPreference = extractCouplePreference(question);
   if (capturedPreference) {
@@ -793,13 +818,14 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   const todayParts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>todayParts.find(x=>x.type===type)?.value||"";
   const today = part("year")+"-"+part("month")+"-"+part("day");
-  const [plans, notes, dates, memories, recent, preferences] = await Promise.all([
+  const [plans, notes, dates, memories, recent, preferences, placeReviews] = await Promise.all([
     db.prepare("SELECT day,title,note,status FROM plans WHERE pair_id=? AND day>=? ORDER BY day LIMIT 20").bind(pairId,today).all(),
     db.prepare("SELECT title,due_at,completed FROM notes WHERE pair_id=? AND completed=0 ORDER BY due_at LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,place,day,rating FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all(),
-    db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
+    db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
+    db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all()
   ]);
   const history = (recent.results as any[]).reverse().map(x=>({role:x.role==="assistant"?"assistant":"user",content:String(x.content).slice(0,1200)}));
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
@@ -852,7 +878,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
         if(!current||meters<current.distance_m)unique.set(key,{name:place.name,category:place.category,address:place.address||"адрес не указан",distance_m:Math.round(meters),distance_km:Number((meters/1000).toFixed(1)),hours:place.hours||"нет данных",fee:place.fee||null,website:place.website||null,map:place.map||null,description:place.description||"",source:place.source||"OpenStreetMap"});
       }
       const visited = (preferences.results as any[]).filter(x=>x.kind==="visited").map(x=>String(x.value).toLocaleLowerCase("ru"));
-      nearbyPlaces.push(...[...unique.values()].filter(place=>!visited.some(v=>v.includes(String(place.name).toLocaleLowerCase("ru"))||String(place.name).toLocaleLowerCase("ru").includes(v))).sort((a,b)=>a.distance_m-b.distance_m).slice(0,12));
+      const poorlyRated = (placeReviews.results as any[]).filter(x=>Number(x.rating)<=6).map(x=>(String(x.name)+" "+String(x.address)).toLocaleLowerCase("ru"));
+      nearbyPlaces.push(...[...unique.values()].filter(place=>!visited.some(v=>v.includes(String(place.name).toLocaleLowerCase("ru"))||String(place.name).toLocaleLowerCase("ru").includes(v))&&!poorlyRated.some(v=>v.includes(String(place.name).toLocaleLowerCase("ru"))||String(place.name).toLocaleLowerCase("ru").includes(String(v).split(" ")[0]))).sort((a,b)=>a.distance_m-b.distance_m).slice(0,12));
     } catch { /* place search is optional; the assistant still has calendar and weather context */ }
   }
   const context = {
@@ -867,7 +894,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     place_search_radius_m: placeSearchRadius || null,
     upcoming_plans: plans.results, open_reminders: notes.results.map((x:any)=>({...x,due_at:new Date(Number(x.due_at)*1000).toISOString()})),
     important_dates: dates.results, shared_memories: memories.results,
-    couple_preferences: preferences.results
+    couple_preferences: preferences.results,
+    place_reviews: placeReviews.results
   };
   const cfg = await readAdminConfig(db);
   const system = [
@@ -879,6 +907,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Если пользователь формулирует действие как задачу без даты (например, «нужно решить вопрос с Рокси»), не переходи к рекомендациям досуга: попроси указать день и время для напоминания.",
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
     "Учитывай couple_preferences как долговременные общие предпочтения пары: что им нравится, что не нравится, какие места они уже посещали, чего не предлагать и какой бюджет указан. Не предлагай повторно посещённые места, если пара явно не попросила вернуться. Не додумывай предпочтения; если бюджет не указан или устарел — уточни.",
+    "Учитывай place_reviews как общую историю оценок конкретных мест по шкале 1–10. Не рекомендуй места с оценкой 1–6, если пара явно не попросила их рассмотреть; при оценках 7–8 предлагай с оговоркой и учитывай комментарий; места с оценкой 9–10 можно выделять как понравившиеся. Не приписывай отзыв одному партнёру — это общая оценка пары.",
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
     "Ты можешь советовать и помогать планировать. Если спрашивают, куда сходить или чем заняться в выходные, сначала сверяйся с free_days_for_outings: это реальные свободные дни по циклу 2/2 и без уже добавленных планов. Не предлагай длительные дневные поездки на work_days; если свободных дней нет, предложи короткий вечерний вариант или уточни удобное время. Учитывай days_with_existing_plans и не дублируй занятые даты.",
     "Подбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь — помещения, при хорошей погоде — прогулки и открытые места. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Если в данных нет проверенных конкретных мест, предлагай типы занятий, а не вымышленные названия.",
