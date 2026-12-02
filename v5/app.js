@@ -106,7 +106,7 @@ function renderFreeWindows(){
  if(run.length>=2)windows.push(run);
  const top=windows.slice(0,4);
  if(!top.length){host.innerHTML='<div class="free-windows-empty">Пока нет длинных выходных в ближайшие четыре месяца.</div>';return}
- host.innerHTML='<div class="free-windows-title"><span class="eyebrow">ИДЕИ ДЛЯ ПОЕЗДОК</span><strong>Ближайшие свободные дни</strong><small>Нашли периоды от двух дней подряд без смен.</small></div><div class="free-window-list">'+top.map(days=>{const first=days[0],last=days[days.length-1],range=first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' — '+last.toLocaleDateString('ru-RU',{day:'numeric',month:'short'});return '<button type="button" class="free-window" data-free-day="'+iso(first)+'"><span><strong>'+range+'</strong><small>'+days.length+' '+(days.length===1?'день':days.length<5?'дня':'дней')+' вместе</small></span><i>Открыть →</i></button>'}).join('')+'</div>';
+ host.innerHTML='<div class="free-windows-title"><span class="eyebrow">ИДЕИ ДЛЯ ПОЕЗДОК</span><strong>Ближайшие свободные дни</strong><small>Нашли периоды от двух дней подряд без смен.</small></div><div class="free-window-list">'+top.map(days=>{const first=days[0],last=days[days.length-1],range=first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' — '+last.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}),count=days.length,word=count<5?'дня':'дней';return '<article class="free-window-card"><button type="button" class="free-window" data-free-day="'+iso(first)+'"><span><strong>'+range+'</strong><small>'+count+' '+word+' вместе</small></span><i>Открыть →</i></button><button type="button" class="free-window-plan" data-free-plan="'+iso(first)+'" data-free-last="'+iso(last)+'">Запланировать поездку</button></article>'}).join('')+'</div>';
 }
 function renderMultiMonth(){
  const host=$('#multiMonth');if(!host)return;host.innerHTML='';
@@ -155,7 +155,12 @@ function renderCalendar(){
 }
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
-$('#multiMonth').addEventListener('click',async e=>{const b=e.target.closest('[data-overview-day]');if(!b)return;const d=parse(b.dataset.overviewDay);state.month=new Date(d.getFullYear(),d.getMonth(),1);state.selected=d;try{await loadCalendar();renderCalendar()}catch(err){toast(err.message)}});$('#todayMonth').onclick=async()=>{state.month=new Date(today().getFullYear(),today().getMonth(),1);state.selected=today();try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}};
+$('#multiMonth').addEventListener('click',async e=>{const b=e.target.closest('[data-overview-day]');if(!b)return;const d=parse(b.dataset.overviewDay);state.month=new Date(d.getFullYear(),d.getMonth(),1);state.selected=d;try{await loadCalendar();renderCalendar()}catch(err){toast(err.message)}});
+$('#freeWindows').addEventListener('click',async e=>{
+ const plan=e.target.closest('[data-free-plan]');
+ if(plan){const first=parse(plan.dataset.freePlan),last=parse(plan.dataset.freeLast),fmt=d=>d.toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),count=Math.round((last-first)/86400000)+1;openPlanForm('Поездка на '+count+' '+(count<5?'дня':'дней'),iso(first),'Свободный период: '+fmt(first)+' — '+fmt(last)+'. Обсудите маршрут, время и детали поездки вместе.');return}
+ const open=e.target.closest('[data-free-day]');if(!open)return;const d=parse(open.dataset.freeDay);state.month=new Date(d.getFullYear(),d.getMonth(),1);state.selected=d;try{await loadCalendar();renderCalendar();$('#calendar')?.scrollIntoView({behavior:'smooth',block:'start'})}catch(err){toast(err.message)}
+});$('#todayMonth').onclick=async()=>{state.month=new Date(today().getFullYear(),today().getMonth(),1);state.selected=today();try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}};
 $('#calendarDayPlans').addEventListener('click',async e=>{
  const add=e.target.closest('[data-calendar-add]');if(add){openPlanForm('',iso(state.selected));return}
  const vote=e.target.closest('[data-calendar-vote]');if(!vote)return;setBusy(vote,true);
