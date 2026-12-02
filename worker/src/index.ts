@@ -6,7 +6,7 @@ import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
-  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
 const enc = new TextEncoder();
@@ -1482,7 +1482,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   }
   if(step==="format" && state.step==="format" && ["movie","tv-series","any"].includes(value)){
     await env.DB.prepare("UPDATE movie_picker_state SET format=?,step='search',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(value,String(chat.id),userId).run();
-    if(!env.TMDB_API_KEY){
+    if(!env.TMDB_API_KEY && !env.TMDB_READ_ACCESS_TOKEN){
       await env.DB.prepare("DELETE FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).run();
       await tgSend(env,Number(chat.id),"Вопросы готовы, но для получения настоящих рейтингов нужен бесплатный ключ TMDB. Его можно получить в настройках аккаунта на themoviedb.org/settings/api. После этого добавим его в Cloudflare как секрет TMDB_API_KEY — платить за подписку не нужно для некоммерческого использования.");
       return true;
@@ -1496,7 +1496,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
       const candidates:any[]=[];
       for(const type of formats){
         const url=new URL("https://api.themoviedb.org/3/discover/"+type);
-        url.searchParams.set("api_key",env.TMDB_API_KEY);
+        if(env.TMDB_API_KEY)url.searchParams.set("api_key",env.TMDB_API_KEY);
         url.searchParams.set("language","ru-RU");
         url.searchParams.set("sort_by","vote_average.desc");
         url.searchParams.set("vote_count.gte","150");
@@ -1504,7 +1504,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
         url.searchParams.set("page","1");
         if(genre!=="Любой жанр")url.searchParams.set("with_genres",String(genreIds[genre]?.[type]||""));
         if(country!=="Любая страна")url.searchParams.set("with_origin_country",countryCodes[country]||"");
-        const response=await fetch(url.toString(),{signal:AbortSignal.timeout(12000)});
+        const tmdbHeaders:Record<string,string>={Accept:"application/json"};\n        if(env.TMDB_READ_ACCESS_TOKEN)tmdbHeaders.Authorization="Bearer "+env.TMDB_READ_ACCESS_TOKEN;\n        const response=await fetch(url.toString(),{headers:tmdbHeaders,signal:AbortSignal.timeout(12000)});
         if(!response.ok)throw new Error("TMDB API HTTP "+response.status);
         const payload:any=await response.json();
         candidates.push(...(Array.isArray(payload.results)?payload.results.map((x:any)=>({...x,media_type:type})):[]));
