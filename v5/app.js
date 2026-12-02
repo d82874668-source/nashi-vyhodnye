@@ -65,9 +65,6 @@ function renderCalendar(){const y=state.month.getFullYear(),m=state.month.getMon
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
 $('#toggleDay').onclick=async()=>{if(!requireTelegram())return;const cur=typeOf(state.selected);try{await api('/calendar/override',{method:'POST',body:JSON.stringify({day:iso(state.selected),kind:cur==='rest'?'work':'rest'})});await loadCalendar();renderCalendar();renderNext();toast('Общий график обновлён')}catch(e){toast(e.message)}};
-const ideas=[['Боулинг','active','◉','Немного азарта и весёлое соревнование','mid'],['Бильярд','active','◎','Неспешная игра вдвоём','low'],['Караоке','active','♫','Спеть любимые песни','mid'],['Кино','calm','▣','Вечер с хорошим фильмом','low'],['SPA и хамам','relax','≈','Перезагрузиться и отдохнуть','high'],['Ужин с видом','food','⌁','Красивый вечер и новые впечатления','high'],['Кофейня','food','◌','Найти уютное новое место','low'],['Прогулка у моря','outside','⌁','Если погода позволяет','low'],['Картинг','active','↗','Добавить немного адреналина','mid'],['Мастер-класс','calm','✳','Создать что-то вместе','mid'],['Настольный теннис','active','⊕','Игра на двоих','low'],['Парк и пикник','outside','⌖','Провести время на свежем воздухе','low']];
-function renderIdeas(){const list=ideas.filter(x=>state.category==='all'||x[1]===state.category);$('#ideas').innerHTML=list.map(x=>'<article class="idea"><div class="symbol">'+x[2]+'</div><div><strong>'+x[0]+'</strong><small>'+x[3]+'</small></div></article>').join('')}
-$('#categories').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;state.category=b.dataset.cat;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('active',x===b));renderIdeas()};
 async function loadWeather(){const btn=$('#refreshWeather');if(btn)btn.classList.add('spinning');try{const w=await api('/weather');renderWeather(w)}catch(e){$('#weatherCondition').textContent='Не удалось загрузить прогноз';$('#weatherCondition').textContent='Проверьте местоположение и попробуйте ещё раз';$('#weatherUpdated').textContent='Погода временно недоступна'}finally{if(btn)btn.classList.remove('spinning')}}
 $('#refreshWeather').onclick=()=>loadWeather();
 let weatherRefreshTimer=null;document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.pair)loadWeather()});if(!weatherRefreshTimer)weatherRefreshTimer=setInterval(()=>{if(!document.hidden&&state.pair)loadWeather()},30*60*1000);
@@ -147,5 +144,5 @@ async function openPresence(){if(!requireTelegram())return;state.presenceOpen=tr
 $('#coupleStatus').onclick=openPresence;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.pair)refreshPresence()});
 let presenceTimer=null;if(!presenceTimer)presenceTimer=setInterval(()=>{if(!document.hidden&&state.pair)refreshPresence()},15000);
-renderIdeas();boot();
+boot();
 window.addEventListener('message',e=>{if(e.origin!==location.origin||e.data?.type!=='wishmap-height')return;const f=document.getElementById('wishmapFrame');if(f)f.style.height=Math.max(700,Math.min(6000,Number(e.data.height)||980))+'px'});
