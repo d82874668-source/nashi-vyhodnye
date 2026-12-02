@@ -10,7 +10,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function toast(t){let n=$('#toast');if(!n){n=document.createElement('div');n.id='toast';document.body.append(n)}n.textContent=t;n.classList.add('show');clearTimeout(window.__toastTimer);window.__toastTimer=setTimeout(()=>n.classList.remove('show'),2800)}
 function overlay(html){let o=$('#modal');if(!o){o=document.createElement('div');o.id='modal';o.className='modal-backdrop';document.body.append(o)}o.innerHTML='<div class="modal-card">'+html+'</div>';o.hidden=false;o.onclick=e=>{if(e.target===o)o.hidden=true};}
 function closeModal(){$('#modal')?.setAttribute('hidden','')}
-function requireTelegram(){if(!state.initData){overlay('<div class="eyebrow">НАШИ ВЫХОДНЫЕ</div><h2>Откройте приложение в Telegram</h2><p>Чтобы календарь и планы сохранялись у вас обоих, войдите через Telegram.</p><a class="primary-btn link-btn" href="https://t.me/KatushaWeekendBot">Открыть бота <span>↗</span></a><button class="quiet-btn" id="closeModal">Закрыть</button>');$('#closeModal').onclick=closeModal;return false}return true}
+function requireTelegram(){if(!state.initData){overlay('<div class="eyebrow">НАШИ ВЫХОДНЫЕ</div><h2>Откройте приложение в Telegram</h2><p>Чтобы календарь и планы сохранялись у вас обоих, войдите через Telegram.</p><a class="primary-btn link-btn" href="https://t.me/KatushaPlansBot">Открыть бота <span>↗</span></a><button class="quiet-btn" id="closeModal">Закрыть</button>');$('#closeModal').onclick=closeModal;return false}return true}
 function setBusy(el,on){if(!el)return;el.disabled=on;el.classList.toggle('loading',on)}
 function weatherText(c,isDay=true){
 if(c===0)return isDay?'Ясно':'Ясная ночь';
