@@ -455,3 +455,10 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
   .plan-actions .vote-btn{width:100%;min-width:0;min-height:40px}
   .plan-actions .vote-btn{grid-column:1/-1;align-self:auto}
 }
+
+/* Shared reminder actions */
+.note-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.note-edit{border:1px solid var(--line);border-radius:999px;padding:7px 11px;background:var(--sage);color:var(--deep);font:600 10px Manrope,sans-serif}
+.note-delete{width:32px;height:32px;display:grid;place-items:center;border:1px solid #eadbd4;border-radius:50%;background:#f8eeea;color:#a66d5b;font-size:19px;line-height:1;padding:0}
+.note-edit:focus-visible,.note-delete:focus-visible{outline:2px solid var(--deep);outline-offset:3px}
+@media(max-width:520px){.note-actions{gap:4px}.note-edit{padding:7px 9px;font-size:9px}.note-delete{width:30px;height:30px}}
