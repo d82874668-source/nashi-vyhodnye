@@ -967,3 +967,18 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .section-head .section-collapse-toggle{font-size:0;gap:0;width:30px;height:30px;padding:0}
  .section-head .section-collapse-toggle .compact-chevron{font-size:17px}
 }
+
+
+/* Clearer collapse controls: explicit action on desktop, plus/minus on compact screens. */
+.section-collapse-toggle .collapse-label,.feature-collapse-toggle .collapse-label{display:inline}
+.section-collapse-toggle .collapse-symbol,.feature-collapse-toggle .collapse-symbol{
+ display:inline-flex;align-items:center;justify-content:center;
+ width:14px;height:14px;font:700 17px/1 Manrope,sans-serif;
+}
+.section-collapse-toggle[aria-expanded="true"] .collapse-symbol,
+.feature-collapse-toggle[aria-expanded="true"] .collapse-symbol{transform:none}
+@media(max-width:390px){
+ .section-head .section-collapse-toggle{font-size:0;gap:0;width:32px;height:32px;padding:0}
+ .section-collapse-toggle .collapse-label,.feature-collapse-toggle .collapse-label{display:none}
+ .section-collapse-toggle .collapse-symbol,.feature-collapse-toggle .collapse-symbol{font-size:19px;width:18px;height:18px}
+}
