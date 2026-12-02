@@ -1504,7 +1504,9 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
         url.searchParams.set("page","1");
         if(genre!=="Любой жанр")url.searchParams.set("with_genres",String(genreIds[genre]?.[type]||""));
         if(country!=="Любая страна")url.searchParams.set("with_origin_country",countryCodes[country]||"");
-        const tmdbHeaders:Record<string,string>={Accept:"application/json"};\n        if(env.TMDB_READ_ACCESS_TOKEN)tmdbHeaders.Authorization="Bearer "+env.TMDB_READ_ACCESS_TOKEN;\n        const response=await fetch(url.toString(),{headers:tmdbHeaders,signal:AbortSignal.timeout(12000)});
+        const tmdbHeaders:Record<string,string>={Accept:"application/json"};
+        if(env.TMDB_READ_ACCESS_TOKEN)tmdbHeaders.Authorization="Bearer "+env.TMDB_READ_ACCESS_TOKEN;
+        const response=await fetch(url.toString(),{headers:tmdbHeaders,signal:AbortSignal.timeout(12000)});
         if(!response.ok)throw new Error("TMDB API HTTP "+response.status);
         const payload:any=await response.json();
         candidates.push(...(Array.isArray(payload.results)?payload.results.map((x:any)=>({...x,media_type:type})):[]));
