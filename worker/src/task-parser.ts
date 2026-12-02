@@ -58,8 +58,8 @@ export function extractGroupTask(text: string): {title:string; dueAt:number}|nul
     .replace(new RegExp(left+"(?:утром|днём|днем|вечером|после обеда)"+right,"giu")," ")
     .replace(timeRe," ")
     .replace(new RegExp(left+"(?:мне\\s+)?(?:будет\\s+)?удобно"+right,"giu")," ")
-    .replace(/\\s+/g," ")
-    .replace(/^[\\s,.:;—-]+|[\\s,.:;—-]+$/g,"")
+    .replace(/\s+/g," ")
+    .replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"")
     .trim();
   if(title.length<4)return null;
   let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),hour-4,minute,0)/1000);
