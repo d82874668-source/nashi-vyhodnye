@@ -114,6 +114,8 @@ function renderFreeWindows(){
 function renderMultiMonth(){
  const host=$('#multiMonth');if(!host)return;host.innerHTML='';
  const base=new Date(state.month.getFullYear(),state.month.getMonth(),1),weekdays=['П','В','С','Ч','П','С','В'];
+ const key=document.createElement('div');key.className='mini-calendar-legend';key.setAttribute('aria-label','Обозначения графика');
+ key.innerHTML='<span class="mini-key-off"><i></i><b>Вых.</b> — выходной</span><span class="mini-key-work"><i></i><b>См.</b> — смена</span><span class="mini-key-vacation"><i></i><b>Отп.</b> — отпуск</span><span class="mini-key-custom"><i></i><b>Изм.</b> — вручную</span>';host.append(key);
  for(let offset=0;offset<3;offset++){
   const month=new Date(base.getFullYear(),base.getMonth()+offset,1),year=month.getFullYear(),m=month.getMonth(),total=new Date(year,m+1,0).getDate(),pad=(month.getDay()+6)%7;
   const card=document.createElement('section');card.className='mini-month';
@@ -124,7 +126,8 @@ function renderMultiMonth(){
   for(let n=1;n<=total;n++){
    const d=new Date(year,m,n),status=typeOf(d),b=document.createElement('button');b.type='button';
    b.className='mini-day '+(status==='rest'?'offday':status==='work'?'workday':status==='vacation'?'vacationday':'customday')+(sameDay(d,today())?' today':'')+(sameDay(d,state.selected)?' selected':'');
-   b.textContent=n;b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+' — '+(status==='rest'?'выходной':status==='work'?'смена':status==='vacation'?'отпуск':'по графику'));
+   const shortStatus=status==='rest'?'Вых.':status==='work'?'См.':status==='vacation'?'Отп.':'Изм.';
+   b.innerHTML='<span class="mini-day-number">'+n+'</span><small>'+shortStatus+'</small>';b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+' — '+(status==='rest'?'выходной':status==='work'?'смена':status==='vacation'?'отпуск':'изменён вручную'));
    b.setAttribute('aria-pressed',String(sameDay(d,state.selected)));
    if(sameDay(d,today()))b.setAttribute('aria-current','date');
    b.dataset.overviewDay=iso(d);grid.append(b);
