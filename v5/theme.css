@@ -305,3 +305,8 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .plan-status.confirmed{color:var(--deep);font-weight:700}
 .vote-btn.is-voted{background:var(--surface);color:var(--deep);border:1px solid var(--line)}
 @media(max-width:520px){.shared-plan{align-items:flex-start;flex-direction:column}.vote-btn{align-self:stretch}.suggested-place-actions{align-items:stretch}.place-propose-btn{flex:1}}
+
+/* Shared workspace sync indicator */
+.shared-plans .section-head p{max-width:520px}
+.shared-plan{transition:border-color .18s ease,background .18s ease}
+.shared-plan:focus-within{border-color:var(--deep)}
