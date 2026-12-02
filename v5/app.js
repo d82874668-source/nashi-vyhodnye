@@ -4,7 +4,7 @@ try{applyAppTheme(localStorage.getItem("wm_theme")||"light")}catch(e){applyAppTh
 window.addEventListener("storage",e=>{if(e.key==="wm_theme"&&e.newValue)applyAppTheme(e.newValue)});
 document.addEventListener("click",e=>{const toggle=e.target.closest("#themeToggle"),choice=e.target.closest("[data-app-theme]"),menu=document.getElementById("themeMenu");if(toggle){const open=menu.hidden;menu.hidden=!open;toggle.setAttribute("aria-expanded",String(open));return}if(choice){applyAppTheme(choice.dataset.appTheme);if(menu)menu.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false");toast("Тема оформления изменена");return}if(menu&&!e.target.closest("#themeSwitcher")){menu.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false")}});document.addEventListener("keydown",e=>{if(e.key==="Escape"){const modal=document.getElementById("modal");if(modal&&!modal.hidden)closeModal();const m=document.getElementById("themeMenu");if(m)m.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false");return}if(e.key==="Tab"){const modal=document.getElementById("modal");if(!modal||modal.hidden)return;const dialog=modal.querySelector(".modal-card");if(!dialog)return;const items=[...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>(el.offsetWidth||el.offsetHeight||el.getClientRects().length)&&getComputedStyle(el).visibility!=="hidden");if(!items.length){e.preventDefault();dialog.focus();return}const first=items[0],last=items[items.length-1],inside=dialog.contains(document.activeElement);if(!inside){e.preventDefault();(e.shiftKey?last:first).focus()}else if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 const $=s=>document.querySelector(s);
-const state={month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',presence:[],presenceOpen:false,notes:[],initData:window.Telegram?.WebApp?.initData||''};
+const state={month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',presence:[],presenceOpen:false,notes:[],wishmap:[],initData:window.Telegram?.WebApp?.initData||''};
 const cycleStart=()=>state.pair?.start_date||'2026-11-28';
 const wishFrame=document.getElementById('wishmapFrame');if(wishFrame)wishFrame.addEventListener('load',()=>applyAppTheme(document.documentElement.getAttribute('data-theme')||'light'));
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -288,12 +288,28 @@ function renderVisited(){
  const host=$('#memoryTimeline');if(!host)return;
  host.innerHTML=n?items.map(x=>'<article class="memory-entry">'+(x.photo?'<img class="memory-photo" src="'+esc(x.photo)+'" alt="Фото: '+esc(x.title)+'" loading="lazy">':'')+'<div class="memory-entry-copy"><div class="memory-entry-meta">'+esc(parse(x.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}))+(x.place?' · '+esc(x.place):'')+'</div><strong>'+esc(x.title)+'</strong><p>'+esc(x.comment||'')+'</p><div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div></div></article>').join(''):'<div class="empty-state">Пока нет воспоминаний. Сохраните ваше первое совместное событие.</div>';
 }
+function wishProgress(item){
+ if(item?.done)return 100;
+ if(typeof item?.prog==='number')return Math.max(0,Math.min(100,item.prog));
+ const steps=Array.isArray(item?.steps)?item.steps:[];
+ return steps.length?Math.round(steps.filter(x=>x.d).length/steps.length*100):0;
+}
+function completedWishRows(){return (state.wishmap||[]).filter(x=>x.kind==='wish'&&wishProgress(x.item||{})>=100)}
+function renderCompletedWishes(){
+ const host=$('#completedWishes'),list=$('#completedWishesList'),meta=$('#completedWishesMeta');
+ if(!host||!list)return;
+ const items=completedWishRows();
+ host.hidden=!items.length;
+ if(meta)meta.textContent=items.length+' '+(items.length===1?'исполненное желание':items.length>=2&&items.length<=4?'исполненных желания':'исполненных желаний');
+ list.innerHTML=items.slice(0,5).map(row=>{const item=row.item||{},linked=!!item.memoryCreated;return '<article class="completed-wish-item"><div><strong>'+esc(item.title||row.title||'Исполненное желание')+'</strong><small>'+esc(item.note||'Вы отметили эту мечту как исполненную')+'</small></div>'+(linked?'<span class="completed-wish-linked">В воспоминаниях</span>':'<button class="quiet-btn" type="button" data-wish-memory="'+row.id+'">Сохранить в воспоминания</button>')+'</article>'}).join('');
+}
 function renderAchievements(){
  const mem=state.memories?.length||0,plans=state.plans||[],check=state.checklist||[];
- const confirmed=plans.filter(p=>(p.votes||[]).length>=2||p.status==='confirmed').length,ready=check.filter(x=>x.completed).length;
+ const confirmed=plans.filter(p=>(p.votes||[]).length>=2||p.status==='confirmed').length,ready=check.filter(x=>x.completed).length,wishes=completedWishRows().length;
  if($('#achievementMemories'))$('#achievementMemories').textContent=mem;
  if($('#achievementPlans'))$('#achievementPlans').textContent=confirmed;
  if($('#achievementReady'))$('#achievementReady').textContent=ready;
+ if($('#achievementWishes'))$('#achievementWishes').textContent=wishes;
  const reviews=state.placeReviews||[],highlight=$('#memoryHighlight');
  if(highlight){
   const best=[...reviews].filter(x=>Number.isFinite(Number(x.rating))).sort((a,b)=>Number(b.rating)-Number(a.rating))[0];
@@ -304,9 +320,12 @@ function renderAchievements(){
    $('#memoryFavoriteScore').textContent=Number(best.rating)+'/10';
   }
  }
+ renderCompletedWishes();
 }
 let memoriesRequestId=0;
 async function loadMemories(){const requestId=++memoriesRequestId;try{const items=await api('/memories');if(requestId!==memoriesRequestId)return;state.memories=items;renderVisited()}catch(e){if(requestId===memoriesRequestId)console.warn(e)}}
+let wishmapRequestId=0;
+async function loadWishmap(){const requestId=++wishmapRequestId;try{const rows=await api('/wishmap');if(requestId!==wishmapRequestId)return;state.wishmap=(rows||[]).map(row=>({...row,item:row.item&&typeof row.item==='object'?row.item:(()=>{try{return JSON.parse(row.description||'{}')}catch{return {}}})()}));renderAchievements()}catch(e){console.warn('Не удалось обновить карту желаний',e)}}
 function daysUntilEvent(event){
  const now=new Date(),todayDate=new Date(now.getFullYear(),now.getMonth(),now.getDate());
  const source=parse(event.event_date);
@@ -504,7 +523,7 @@ document.addEventListener('click',async e=>{
  }catch(err){toast(err.message)}finally{if(action.isConnected)setBusy(action,false)}
 });
 
-async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
+async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadWishmap(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 function presenceAgo(ts){if(!ts)return'Ещё не заходил(а)';const diff=Math.max(0,Date.now()-Number(ts));if(diff<60000)return'Только что';if(diff<3600000)return Math.floor(diff/60000)+' мин. назад';const d=new Date(Number(ts));if(new Date().toDateString()===d.toDateString())return'Сегодня в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
 function renderPresence(){const list=state.presence||[];const mine=String(state.me?.tg_id||'');const mate=list.find(x=>String(x.tg_id)!==mine);const me=list.find(x=>String(x.tg_id)===mine);const person=(x,label)=>'<article class="presence-person"><span class="presence-avatar">'+esc((x?.name||label||'?').slice(0,1).toUpperCase())+'</span><div class="presence-copy"><strong>'+esc(x?.name||label)+'</strong><small class="'+(x?.online?'online':'offline')+'">'+(x?.online?'Сейчас в сети':x?.last_seen?'Был(а) в сети '+esc(presenceAgo(x.last_seen)):'Ещё не заходил(а)')+'</small></div><i class="presence-dot '+(x?.online?'online':'offline')+'"></i></article>';
 const content=$('#presenceContent');if(content)content.innerHTML='<div class="presence-list">'+person(me,'Вы')+person(mate,'Вторая половинка')+'</div><p class="presence-footnote">Статус обновляется автоматически, пока приложение открыто.</p>';}
