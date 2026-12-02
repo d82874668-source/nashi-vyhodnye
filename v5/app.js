@@ -643,6 +643,79 @@ document.addEventListener('click',async e=>{
  }catch(err){toast(err.message)}finally{if(action.isConnected)setBusy(action,false)}
 });
 
+
+function initCompactSections(){
+ const root=document.querySelector('main');if(!root)return;
+ const sections=[...root.querySelectorAll(':scope > section.section, :scope > section.planner-section')];
+ const controls=[];
+ const readState=key=>{try{return localStorage.getItem(key)}catch{return null}};
+ const writeState=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
+ const makeToggle=(className,label)=>{
+  const button=document.createElement('button');button.type='button';button.className=className;
+  button.innerHTML='<span>'+label+'</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
+  return button;
+ };
+ const updateGlobal=()=>{
+  const allOpen=controls.length>0&&controls.every(x=>!x.element.classList.contains('is-collapsed'));
+  globalButton.querySelector('span').textContent=allOpen?'Свернуть все разделы':'Развернуть все разделы';
+  globalButton.setAttribute('aria-expanded',String(allOpen));
+ };
+ const setSection=(item,open,persist=true)=>{
+  item.element.classList.toggle('is-collapsed',!open);
+  item.button.setAttribute('aria-expanded',String(open));
+  item.button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+  if(persist)writeState('nashi-section-'+item.element.id,open?'open':'closed');
+  updateGlobal();
+ };
+ sections.forEach((element,index)=>{
+  const isPlanner=element.classList.contains('planner-section');
+  const heading=element.querySelector(isPlanner?':scope > .planner-top':':scope > .section-head');
+  if(!heading)return;
+  const button=makeToggle('section-collapse-toggle', 'Развернуть');
+  button.setAttribute('aria-label','Развернуть раздел');
+  heading.append(button);
+  const item={element,button};
+  controls.push(item);
+  button.addEventListener('click',()=>{
+   const open=element.classList.contains('is-collapsed');
+   setSection(item,open);
+   button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
+  });
+  const saved=readState('nashi-section-'+element.id);
+  setSection(item,saved==='open',false);
+ });
+ const globalBar=document.createElement('div');globalBar.className='compact-controls';
+ const globalButton=makeToggle('compact-global-toggle','Развернуть все разделы');
+ globalButton.setAttribute('aria-expanded','false');
+ globalBar.append(globalButton);
+ root.insertBefore(globalBar,sections[0]||null);
+ globalButton.addEventListener('click',()=>{
+  const open=controls.some(x=>x.element.classList.contains('is-collapsed'));
+  controls.forEach(item=>setSection(item,open));
+ });
+ // Keep the inner shared-space panels compact too.
+ ['pollsPanel','tripChecklistPanel'].forEach(id=>{
+  const panel=document.getElementById(id),heading=panel?.querySelector('.couple-feature-head');
+  if(!panel||!heading)return;
+  const button=makeToggle('feature-collapse-toggle','Развернуть');
+  button.setAttribute('aria-label','Развернуть подраздел');
+  heading.append(button);
+  const key='nashi-feature-'+id,saved=readState(key);
+  const setOpen=open=>{
+   panel.classList.toggle('feature-collapsed',!open);
+   button.setAttribute('aria-expanded',String(open));
+   button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+   button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' подраздел');
+   writeState(key,open?'open':'closed');
+  };
+  setOpen(saved==='open');
+  button.addEventListener('click',()=>setOpen(panel.classList.contains('feature-collapsed')));
+ });
+ // Browsers can restore a previously expanded <details> after refresh; start closed.
+ document.querySelectorAll('.important-dates-panel').forEach(details=>{details.open=false;details.removeAttribute('open')});
+ updateGlobal();
+}
+
 async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;renderRelationshipStory();try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair;renderRelationshipStory()}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadWishmap(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 function presenceAgo(ts){if(!ts)return'Ещё не заходил(а)';const diff=Math.max(0,Date.now()-Number(ts));if(diff<60000)return'Только что';if(diff<3600000)return Math.floor(diff/60000)+' мин. назад';const d=new Date(Number(ts));if(new Date().toDateString()===d.toDateString())return'Сегодня в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
 function renderPresence(){const list=state.presence||[];const mine=String(state.me?.tg_id||'');const mate=list.find(x=>String(x.tg_id)!==mine);const me=list.find(x=>String(x.tg_id)===mine);const person=(x,label)=>'<article class="presence-person"><span class="presence-avatar">'+esc((x?.name||label||'?').slice(0,1).toUpperCase())+'</span><div class="presence-copy"><strong>'+esc(x?.name||label)+'</strong><small class="'+(x?.online?'online':'offline')+'">'+(x?.online?'Сейчас в сети':x?.last_seen?'Был(а) в сети '+esc(presenceAgo(x.last_seen)):'Ещё не заходил(а)')+'</small></div><i class="presence-dot '+(x?.online?'online':'offline')+'"></i></article>';
@@ -674,5 +747,6 @@ window.addEventListener('online',()=>{toast('Подключение восста
 let sharedSyncTimer=null;
 if(!sharedSyncTimer)sharedSyncTimer=setInterval(()=>syncSharedData(),20000);
 
+initCompactSections();
 boot();
 window.addEventListener('message',e=>{if(e.origin!==location.origin||e.data?.type!=='wishmap-height')return;const f=document.getElementById('wishmapFrame');if(f)f.style.height=Math.max(700,Math.min(6000,Number(e.data.height)||980))+'px'});
