@@ -2,7 +2,7 @@ import { extractGroupTask, isTaskIntent } from "./task-parser";
 import { extractCouplePreference } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
-import { isDay } from "./date-utils";
+import { isDay, yearlyOccurrence } from "./date-utils";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
@@ -1289,7 +1289,7 @@ async function importantDateReminders(env: Env) {
   const events:any[]=(await env.DB.prepare("SELECT * FROM important_dates").all()).results;
   for(const event of events){
     let target=String(event.event_date||"");
-    if(event.repeat_yearly){target=part("year")+target.slice(4);if(target<today)target=String(Number(part("year"))+1)+target.slice(4);}
+    if(event.repeat_yearly){const monthDay=target.slice(5);target=yearlyOccurrence(target,Number(part("year")))||"";if(target&&target<today)target=yearlyOccurrence("2000-"+monthDay,Number(part("year"))+1)||"";}
     if(!isDay(target)||(!event.repeat_yearly&&target<today))continue;
     const diff=Math.round((Date.UTC(Number(target.slice(0,4)),Number(target.slice(5,7))-1,Number(target.slice(8,10)))-todayNum)/86400000);
     if(diff!==Number(event.remind_days||0))continue;
