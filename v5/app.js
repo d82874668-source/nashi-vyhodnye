@@ -82,6 +82,19 @@ function renderCalendarPlans(){
  if(!items.length){host.innerHTML='<div class="calendar-plans-empty"><span>На этот день общих планов пока нет</span><button type="button" class="calendar-add-plan" data-calendar-add>+ Добавить план</button></div>';return}
  host.innerHTML='<div class="calendar-plans-title">Планы на этот день <span>'+items.length+'</span></div>'+items.map(p=>{const votes=p.votes||[],mine=votes.some(x=>String(x)===String(state.me?.tg_id)),confirmed=votes.length>=2;return '<article class="calendar-plan-item"><div><strong>'+esc(p.title)+'</strong><small>'+(confirmed?'Подтверждён вами обоими':votes.length?'Ждёт решения второго':'Ждёт вашего выбора')+'</small></div><button type="button" class="calendar-plan-vote '+(mine?'is-voted':'')+'" data-calendar-vote="'+p.id+'">'+(mine?'Выбрано ✓':'Выбрать')+'</button></article>'}).join('')+'<button type="button" class="calendar-add-plan" data-calendar-add>+ Добавить ещё план</button>';
 }
+function renderFreeWindows(){
+ const host=$('#freeWindows');if(!host)return;
+ const start=new Date(today().getFullYear(),today().getMonth(),today().getDate()),windows=[];let run=[];
+ for(let i=0;i<120;i++){
+  const d=new Date(start);d.setDate(start.getDate()+i);const t=typeOf(d);
+  if(t==='rest'||t==='vacation')run.push(new Date(d));
+  else{if(run.length>=2)windows.push(run);run=[]}
+ }
+ if(run.length>=2)windows.push(run);
+ const top=windows.slice(0,4);
+ if(!top.length){host.innerHTML='<div class="free-windows-empty">Пока нет длинных выходных в ближайшие четыре месяца.</div>';return}
+ host.innerHTML='<div class="free-windows-title"><span class="eyebrow">ИДЕИ ДЛЯ ПОЕЗДОК</span><strong>Ближайшие свободные дни</strong><small>Нашли периоды от двух дней подряд без смен.</small></div><div class="free-window-list">'+top.map(days=>{const first=days[0],last=days[days.length-1],range=first.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' — '+last.toLocaleDateString('ru-RU',{day:'numeric',month:'short'});return '<button type="button" class="free-window" data-free-day="'+iso(first)+'"><span><strong>'+range+'</strong><small>'+days.length+' '+(days.length===1?'день':days.length<5?'дня':'дней')+' вместе</small></span><i>Открыть →</i></button>'}).join('')+'</div>';
+}
 function renderMultiMonth(){
  const host=$('#multiMonth');if(!host)return;host.innerHTML='';
  const base=new Date(state.month.getFullYear(),state.month.getMonth(),1),weekdays=['П','В','С','Ч','П','С','В'];
@@ -125,6 +138,7 @@ function renderCalendar(){
  $('#todayMonth')?.classList.toggle('is-current-month',y===today().getFullYear()&&m===today().getMonth());
  renderCalendarPlans();
  renderMultiMonth();
+ renderFreeWindows();
 }
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
