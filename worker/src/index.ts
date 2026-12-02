@@ -1143,7 +1143,7 @@ async function transcribeTelegramVoice(env: Env, voice: any): Promise<string> {
   const audioBlob = await audioResponse.blob();
   if (audioBlob.size > 20 * 1024 * 1024) throw new Error("Файл слишком большой для распознавания.");
   const form = new FormData();
-  form.append("file", new File([audioBlob], "telegram-voice.ogg", { type: audioBlob.type || "audio/ogg" }));
+  const suppliedName = String(voice?.file_name || "").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);\n  const extension = suppliedName.includes(".") ? suppliedName.split(".").pop() : (String(voice?.mime_type || audioBlob.type || "audio/ogg").includes("mpeg") ? "mp3" : String(voice?.mime_type || audioBlob.type || "").includes("mp4") ? "m4a" : "ogg");\n  form.append("file", new File([audioBlob], suppliedName || `telegram-audio.${extension}`, { type: voice?.mime_type || audioBlob.type || "audio/ogg" }));
   form.append("model", "gpt-4o-mini-transcribe");
   form.append("language", "ru");
   form.append("prompt", "Русская разговорная речь. Темы: планы пары, выходные, даты, время, места, кафе, прогулки, напоминания.");
@@ -1446,7 +1446,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
 
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
-  const voice = msg?.voice;
+  const voice = msg?.voice || msg?.audio;
   if ((!text && !voice) || msg.chat?.type === "private" || msg.from?.is_bot || !msg.from?.id) return false;
   const command = text.match(/^\/linkchat(?:@\w+)?(?:\s+(\d{8}))?\s*$/i);
   if (command) {
@@ -1575,7 +1575,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await tgChatAction(env, msg.chat.id, "typing");
     const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
     console.info("Couple group assistant completed", { duration_ms: Date.now() - startedAt });
-    await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
+    await tgChatSend(env,msg.chat.id,voice ? "Распознала аудио: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
   } catch(error) {
     await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
     console.error("Couple group assistant failed",error);
@@ -1586,7 +1586,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
 
 async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolean> {
   if (msg?.chat?.type !== "private" || msg.from?.is_bot || !msg.from?.id) return false;
-  const isVoice = !!msg.voice;
+  const isVoice = !!(msg.voice || msg.audio);
   let question = String(msg.text || msg.caption || "").trim();
   if (!isVoice && (!question || question.startsWith("/"))) return false;
   const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
@@ -1614,7 +1614,7 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
       await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
       throw error;
     }
-    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\\n\\n" : "") + answer);
+    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала аудио: «" + question.slice(0, 500) + "»\\n\\n" : "") + answer);
     return true;
   }
   if (isTaskIntent(question)) {
@@ -1636,7 +1636,7 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     await tgChatAction(env, Number(msg.chat.id), "typing");
     const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), question.slice(0, 1500));
     console.info("Private assistant completed", { duration_ms: Date.now() - startedAt, voice: isVoice });
-    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
+    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала аудио: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
   } catch (error) {
     // Release the update lock if an unexpected database/runtime error interrupted processing.
     await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
@@ -1687,7 +1687,7 @@ async function webhook(req: Request, env: Env) {
     }
     return new Response("ok");
   }
-  if (msg?.chat?.type === "private" && (msg?.voice || msg?.text) && await handlePrivateAssistantMessage(env,msg)) return new Response("ok");
+  if (msg?.chat?.type === "private" && (msg?.voice || msg?.audio || msg?.text) && await handlePrivateAssistantMessage(env,msg)) return new Response("ok");
   if (msg && await handleCoupleGroupMessage(env,msg)) return new Response("ok");
   // One-off reminder delivery test, callable only by configured admins in a private chat.
   if (msg?.text?.trim().split("@")[0] === "/testreminders" && msg.chat?.type === "private" &&
