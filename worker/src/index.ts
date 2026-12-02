@@ -1588,6 +1588,33 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
   return true;
 }
 
+
+function isNoteRescheduleIntent(text: string): boolean {
+  return /(?:поменяй|перенеси|измени|сдвинь|перепланируй|поставь)\s+(?:дату|время|напоминание|на)/iu.test(String(text||""));
+}
+async function rescheduleRecentNote(env: Env, pairId: number, chatId: string | null, text: string): Promise<{title:string;dueAt:number}|null> {
+  if (!isNoteRescheduleIntent(text)) return null;
+  const match = String(text||"").match(/\bна\s+(\d{1,2})(?:-е)?(?:\s*(?:число|числа|числу))?/iu);
+  if (!match) return null;
+  const day = Number(match[1]);
+  if (day < 1 || day > 31) return null;
+  const now = Math.floor(Date.now()/1000);
+  const note: any = chatId
+    ? await env.DB.prepare("SELECT id,title,due_at FROM notes WHERE pair_id=? AND chat_id=? AND completed=0 AND sent_at IS NULL AND due_at>? AND created_at>=datetime('now','-1 day') ORDER BY created_at DESC,id DESC LIMIT 1").bind(pairId,chatId,now).first()
+    : await env.DB.prepare("SELECT id,title,due_at FROM notes WHERE pair_id=? AND completed=0 AND sent_at IS NULL AND due_at>? AND created_at>=datetime('now','-1 day') ORDER BY created_at DESC,id DESC LIMIT 1").bind(pairId,now).first();
+  if (!note) return null;
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(Number(note.due_at)*1000));
+  const part=(type:string)=>Number(parts.find(x=>x.type===type)?.value||0);
+  const year=part("year"), month=part("month"), hour=part("hour"), minute=part("minute");
+  const lastDay=new Date(Date.UTC(year,month,0)).getUTCDate();
+  if(day>lastDay)return null;
+  const dueAt=Math.floor(Date.UTC(year,month-1,day,hour-4,minute,0)/1000);
+  if(dueAt<=now)return null;
+  const updated=await env.DB.prepare("UPDATE notes SET due_at=?,sent_at=NULL WHERE id=? AND pair_id=? AND completed=0 AND sent_at IS NULL").bind(dueAt,Number(note.id),pairId).run();
+  if(!updated.meta.changes)return null;
+  return {title:String(note.title),dueAt};
+}
+
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
   const voice = msg?.voice || msg?.audio;
@@ -1648,7 +1675,8 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     }
   }
   const automaticTask = extractGroupTask(text);
-  if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
+  const noteEditIntent = isNoteRescheduleIntent(text);
+  if (!mention && !repliedToBot && !automaticTask && !noteEditIntent && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     // Keep a short rolling context from the explicitly linked couple chat.
     // This lets the assistant understand follow-up questions without replying to every message.
     if (text && !text.startsWith("/") && text.length <= 1500) {
@@ -1677,6 +1705,17 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     return true;
   }
   const author = String(msg.from.first_name||"").slice(0,80);
+  const rescheduled = await rescheduleRecentNote(env,Number(binding.pair_id),String(msg.chat.id),clean);
+  if(rescheduled){
+    const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(rescheduled.dueAt*1000));
+    const answer="Изменила дату напоминания «"+rescheduled.title+"». Теперь напомню "+when+".";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)),
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer)
+    ]);
+    await tgChatSend(env,msg.chat.id,answer,msg.message_id);
+    return true;
+  }
   const task = extractGroupTask(clean);
   if(task){
     const messageId=Number(msg.message_id||0);
@@ -1752,6 +1791,17 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id), messageId).run();
   if (!lock.meta.changes) return true;
+  const rescheduled = await rescheduleRecentNote(env,Number(user.pair_id),null,question);
+  if(rescheduled){
+    const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(rescheduled.dueAt*1000));
+    const answer="Изменила дату напоминания «"+rescheduled.title+"». Теперь напомню "+when+".";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)),
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer)
+    ]);
+    await tgSend(env,Number(msg.chat.id),answer);
+    return true;
+  }
   const task = extractGroupTask(question);
   if (task) {
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(task.dueAt * 1000));
