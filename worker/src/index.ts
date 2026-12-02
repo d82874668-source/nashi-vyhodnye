@@ -1722,7 +1722,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   // Ordinary chatter stays silent; a short cooldown prevents the assistant from dominating the group.
   const recentConversationRows: any[] = (await env.DB.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? AND created_at>=datetime('now','-25 minutes') ORDER BY id DESC LIMIT 16").bind(String(msg.chat.id)).all()).results || [];
   const contextualFollowup = isContextualGroupFollowup(text, recentConversationRows.reverse());
-  const directQuestion = /(?:\?|\\bкуда\\s+(?:нам\\s+)?(?:сходить|поехать)|\\bгде\\s+(?:нам\\s+)?(?:есть|поесть|отдохнуть|погулять)|\\bчто\\s+(?:нам\\s+)?(?:делать|посмотреть|выбрать)|\\bкак\\s+(?:нам\\s+)?(?:добраться|организовать|запланировать)|\\bподскажи(?:те)?\\b|\\bпосоветуй(?:те)?\\b|\\bпомоги(?:те)?\\b|\\bмы\\s+хотим\\s+(?:в|на|куда)|\\bхотим\\s+(?:в|на)\\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text) || contextualFollowup;
+  const directQuestion = /(?:\?|\bкуда\s+(?:нам\s+)?(?:сходить|поехать)|\bгде\s+(?:нам\s+)?(?:есть|поесть|отдохнуть|погулять)|\bчто\s+(?:нам\s+)?(?:делать|посмотреть|выбрать)|\bкак\s+(?:нам\s+)?(?:добраться|организовать|запланировать)|\bподскажи(?:те)?\b|\bпосоветуй(?:те)?\b|\bпомоги(?:те)?\b|\bмы\s+хотим\s+(?:в|на|куда)|\bхотим\s+(?:в|на)\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text) || contextualFollowup;
   const proactiveConversation = isProactiveGroupConversation(text);
   if (proactiveConversation && !mention && !repliedToBot && !directQuestion) {
     const recentAssistant: any = await env.DB.prepare("SELECT id FROM chat_messages WHERE chat_id=? AND role='assistant' AND created_at>=datetime('now','-4 minutes') ORDER BY id DESC LIMIT 1").bind(String(msg.chat.id)).first();
