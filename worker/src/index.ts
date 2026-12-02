@@ -1594,7 +1594,7 @@ function isNoteRescheduleIntent(text: string): boolean {
 }
 async function rescheduleRecentNote(env: Env, pairId: number, chatId: string | null, text: string): Promise<{title:string;dueAt:number}|null> {
   if (!isNoteRescheduleIntent(text)) return null;
-  const match = String(text||"").match(/\bна\s+(\d{1,2})(?:-е)?(?:\s*(?:число|числа|числу))?/iu);
+  const match = String(text||"").match(/(?:^|\s)на\s+(\d{1,2})(?:-е)?(?:\s*(?:число|числа|числу))?/iu);
   if (!match) return null;
   const day = Number(match[1]);
   if (day < 1 || day > 31) return null;
