@@ -343,14 +343,14 @@ function relationshipAnniversary(start){
 function relationshipDateCacheKey(pair){return pair?.id?'nashi-relationship-start-v1-'+pair.id:null}
 function restoreRelationshipDate(pair){
  if(!pair)return;
- const key=relationshipDateCacheKey(pair);
- const hasServerField=Object.prototype.hasOwnProperty.call(pair,'relationship_start_date')||Object.prototype.hasOwnProperty.call(pair,'relationshipStartDate');
- const current=pair.relationship_start_date||pair.relationshipStartDate||'';
- if(hasServerField){
-  try{if(key){if(/^\d{4}-\d{2}-\d{2}$/.test(current))localStorage.setItem(key,current);else localStorage.removeItem(key)}}catch{}
+ const key=relationshipDateCacheKey(pair),current=pair.relationship_start_date||pair.relationshipStartDate||'';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(current)){
+  try{if(key)localStorage.setItem(key,current)}catch{}
   return;
  }
  if(!key)return;
+ // If the server field is temporarily empty, recover the last date saved on this device.
+ // The relationship date form has no "clear date" action, so a cached valid date is safe to restore.
  try{const cached=localStorage.getItem(key);if(/^\d{4}-\d{2}-\d{2}$/.test(cached||''))pair.relationship_start_date=cached}catch{}
 }
 function renderRelationshipStory(){
