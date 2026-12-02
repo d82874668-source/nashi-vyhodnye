@@ -61,10 +61,35 @@ function renderNext(){if(!state.pair)return;const off=nextOff();$('#nextDayTitle
 function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const start=parse(cycleStart());const diff=Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
 async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=42')}
-function renderCalendar(){const y=state.month.getFullYear(),m=state.month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,total=new Date(y,m+1,0).getDate();$('#monthTitle').textContent=state.month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});const wrap=$('#calendarDays');wrap.innerHTML='';for(let i=0;i<offset;i++)wrap.append(document.createElement('span'));for(let n=1;n<=total;n++){const d=new Date(y,m,n),t=typeOf(d),b=document.createElement('button');b.className='day '+(t==='rest'?'offday':t==='work'?'workday':'customday')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');b.innerHTML=n+'<small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';b.onclick=()=>{state.selected=d;renderCalendar()};wrap.append(b)}const t=typeOf(state.selected);$('#selectedDay').textContent=state.selected.toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'})+' · '+(t==='rest'?'выходной':t==='work'?'рабочая смена':'отпуск');$('#toggleDay').textContent=t==='rest'?'Поставить смену':'Отметить выходной'}
+function renderCalendar(){
+ const y=state.month.getFullYear(),m=state.month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,total=new Date(y,m+1,0).getDate();
+ $('#monthTitle').textContent=state.month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+ const wrap=$('#calendarDays');wrap.innerHTML='';
+ for(let i=0;i<offset;i++)wrap.append(document.createElement('span'));
+ for(let n=1;n<=total;n++){
+  const d=new Date(y,m,n),t=typeOf(d),b=document.createElement('button');
+  b.className='day '+(t==='rest'?'offday':t==='work'?'workday':t==='vacation'?'vacationday':'customday')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');
+  b.innerHTML=n+'<small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';
+  b.onclick=()=>{state.selected=d;renderCalendar()};wrap.append(b)
+ }
+ const t=typeOf(state.selected),saved=state.calendar.find(x=>x.day===iso(state.selected));
+ const labels={rest:'выходной',work:'рабочая смена',vacation:'отпуск'};
+ $('#selectedDay').textContent=state.selected.toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'})+' · '+(labels[t]||'по графику');
+ $('#selectedDayActions').innerHTML=[['work','Смена'],['rest','Выходной'],['vacation','Отпуск'],['reset','По циклу']].map(([kind,label])=>'<button type="button" class="calendar-action '+((kind==='reset'?!saved:t===kind)?'active':'')+'" data-calendar-kind="'+kind+'" '+((kind==='reset'&&!saved)?'disabled':'')+'>'+label+'</button>').join('');
+}
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
-$('#toggleDay').onclick=async()=>{if(!requireTelegram())return;const cur=typeOf(state.selected);try{await api('/calendar/override',{method:'POST',body:JSON.stringify({day:iso(state.selected),kind:cur==='rest'?'work':'rest'})});await loadCalendar();renderCalendar();renderNext();toast('Общий график обновлён')}catch(e){toast(e.message)}};
+$('#selectedDayActions').addEventListener('click',async e=>{
+ const button=e.target.closest('[data-calendar-kind]');if(!button||button.disabled)return;
+ if(!requireTelegram())return;
+ const kind=button.dataset.calendarKind,day=iso(state.selected);
+ setBusy(button,true);
+ try{
+  await api('/calendar/override',{method:'POST',body:JSON.stringify({day,kind})});
+  await loadCalendar();renderCalendar();renderNext();
+  toast(kind==='reset'?'Исходный график восстановлен':'Общий график обновлён');
+ }catch(err){toast(err.message)}finally{setBusy(button,false)}
+});
 async function loadWeather(){const btn=$('#refreshWeather');if(btn)btn.classList.add('spinning');try{const w=await api('/weather');renderWeather(w)}catch(e){$('#weatherCondition').textContent='Не удалось загрузить прогноз';$('#weatherCondition').textContent='Проверьте местоположение и попробуйте ещё раз';$('#weatherUpdated').textContent='Погода временно недоступна'}finally{if(btn)btn.classList.remove('spinning')}}
 $('#refreshWeather').onclick=()=>loadWeather();
 let weatherRefreshTimer=null;document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.pair)loadWeather()});if(!weatherRefreshTimer)weatherRefreshTimer=setInterval(()=>{if(!document.hidden&&state.pair)loadWeather()},30*60*1000);
