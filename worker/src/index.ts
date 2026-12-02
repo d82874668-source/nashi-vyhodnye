@@ -1502,7 +1502,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
       const saved = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
       if (saved.meta.changes) {
         await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)")
-          .bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),text.slice(0,1500)).run();
+          .bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),(String(msg.from.first_name || "Участник").slice(0,60)+": "+text).slice(0,1500)).run();
         await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)")
           .bind(String(msg.chat.id),String(msg.chat.id)).run();
       }
