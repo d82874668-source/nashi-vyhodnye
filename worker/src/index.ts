@@ -1679,7 +1679,10 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   }
   const automaticTask = extractGroupTask(text);
   const noteEditIntent = isNoteRescheduleIntent(text);
-  if (!mention && !repliedToBot && !automaticTask && !noteEditIntent && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
+  // Answer clear questions and requests in the linked couple chat even without an @mention.
+  // Keep ordinary conversation silent so the bot does not interrupt the couple.
+  const directQuestion = /(?:\?|\bкуда\s+(?:нам\s+)?(?:сходить|поехать)|\bгде\s+(?:нам\s+)?(?:есть|поесть|отдохнуть|погулять)|\bчто\s+(?:нам\s+)?(?:делать|посмотреть|выбрать)|\bкак\s+(?:нам\s+)?(?:добраться|организовать|запланировать)|\bподскажи(?:те)?\b|\bпосоветуй(?:те)?\b|\bпомоги(?:те)?\b|\bмы\s+хотим\s+(?:в|на|куда)|\bхотим\s+(?:в|на)\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text);
+  if (!mention && !repliedToBot && !automaticTask && !noteEditIntent && !directQuestion && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     // Keep a short rolling context from the explicitly linked couple chat.
     // This lets the assistant understand follow-up questions without replying to every message.
     if (text && !text.startsWith("/") && text.length <= 1500) {
