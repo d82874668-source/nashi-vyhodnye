@@ -491,6 +491,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     ];
     const disliked = couplePreferences.filter(x=>x.kind==="dislike"||x.kind==="avoid").map(x=>String(x.value));
     const lowRated = coupleReviews.filter(x=>Number(x.rating)<=6).map(x=>String(x.name));
+    const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ");
+    const normalizePreference = (value: unknown) => String(value || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ").trim();
     const [categoryResults, katyushaCatalog] = await Promise.all([
       Promise.allSettled(cats.slice(0, cfg.criteria.maxCategories).map(cat =>
         places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)
