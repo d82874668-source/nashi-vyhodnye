@@ -309,4 +309,6 @@ document.addEventListener("change",e=>{const t=e.target;if(t.id==="f_img")return
 (async()=>{try{if(!window.Telegram?.WebApp?.initData){toast("Откройте карту через Telegram");return}await sub()}catch(e){toast("Не удалось загрузить карту: "+e.message)}})();
 render();
 
+</script><script>
+(()=>{const send=()=>parent.postMessage({type:"wishmap-height",height:document.documentElement.scrollHeight},"*");new ResizeObserver(send).observe(document.body);window.addEventListener("load",send);setTimeout(send,250);setTimeout(send,900)})();
 </script></body></html>
