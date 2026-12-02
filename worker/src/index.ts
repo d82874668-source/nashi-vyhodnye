@@ -331,21 +331,39 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "POST" && path === "/plans") {
     if (!isDay(body.day)) throw new HttpErr(400, "Некорректная дата");
-    await db.prepare("INSERT INTO plans(pair_id,day,title,note,author) VALUES(?,?,?,?,?)").bind(pairOf(u), body.day, str(body.title, 120, true), str(body.note, 1000), u.tg_id).run();
+    const title = str(body.title, 120, true);
+    await db.prepare("INSERT INTO plans(pair_id,day,title,note,author) VALUES(?,?,?,?,?)").bind(pairOf(u), body.day, title, str(body.note, 1000), u.tg_id).run();
     const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id, u.tg_id).first();
-    if (mate) await tgSend(env, mate.tg_id, `${u.name} предлагает: ${body.title} (${body.day})`);
+    if (mate) await tgSend(env, mate.tg_id, `🗓️ ${u.name} добавил(а) новый план на ${body.day}: «${title}». Откройте «Наши выходные», чтобы посмотреть и выбрать его.`);
     return json({ ok: true });
   }
   if (m === "POST" && (g = path.match(/^\/plans\/(\d+)\/vote$/))) {
-    if (!(await db.prepare("SELECT 1 x FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first())) throw new HttpErr(404, "План не найден");
+    const plan: any = await db.prepare("SELECT title,day FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first();
+    if (!plan) throw new HttpErr(404, "План не найден");
     const existing: any = await db.prepare("SELECT 1 x FROM votes WHERE plan_id=? AND tg_id=?").bind(g[1], u.tg_id).first();
     if (existing) await db.prepare("DELETE FROM votes WHERE plan_id=? AND tg_id=?").bind(g[1], u.tg_id).run();
     else await db.prepare("INSERT OR IGNORE INTO votes VALUES(?,?)").bind(g[1], u.tg_id).run();
     const n: any = await db.prepare("SELECT COUNT(*) n FROM votes WHERE plan_id=?").bind(g[1]).first();
     await db.prepare("UPDATE plans SET status=? WHERE id=?").bind(n.n >= 2 ? "confirmed" : "proposed", g[1]).run();
+    const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id, u.tg_id).first();
+    if (mate) {
+      const notice = existing
+        ? `↩️ ${u.name} отменил(а) свой выбор по плану «${plan.title}» на ${plan.day}. Сейчас выбрали: ${n.n} из 2.`
+        : n.n >= 2
+          ? `🎉 Отлично! ${u.name} тоже выбрал(а) план «${plan.title}» на ${plan.day}. Вы договорились!`
+          : `👍 ${u.name} выбрал(а) план «${plan.title}» на ${plan.day}. Теперь ждём вашего решения.`;
+      await tgSend(env, mate.tg_id, notice);
+    }
     return json({ votes: n.n, selected: !existing });
   }
-  if (m === "DELETE" && (g = path.match(/^\/plans\/(\d+)$/))) { await db.prepare("DELETE FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).run(); return json({ ok: true }); }
+  if (m === "DELETE" && (g = path.match(/^\/plans\/(\d+)$/))) {
+    const plan: any = await db.prepare("SELECT title,day FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first();
+    if (!plan) throw new HttpErr(404, "План не найден");
+    await db.prepare("DELETE FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).run();
+    const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id, u.tg_id).first();
+    if (mate) await tgSend(env, mate.tg_id, `🗑️ ${u.name} удалил(а) план «${plan.title}» на ${plan.day}.`);
+    return json({ ok: true });
+  }
   if (m === "GET" && path === "/favorites") return json((await db.prepare("SELECT * FROM favorites WHERE pair_id=?").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/favorites") { await db.prepare("INSERT INTO favorites(pair_id,title,category,lat,lon) VALUES(?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), str(body.category, 40), num(body.lat), num(body.lon)).run(); return json({ ok: true }); }
   // Original WishMap records; full original object is stored in description JSON and scoped to the couple.
