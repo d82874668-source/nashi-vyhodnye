@@ -10,11 +10,11 @@ const files = {
   wishmap: readFileSync(resolve(root, "v5/wishmap.html"), "utf8"),
 };
 new vm.Script(files.js, { filename: "v5/app.js" });
-const inlineScripts = [...files.wishmap.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+const inlineScripts = [...files.wishmap.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
   .map(match => match[1]).filter(code => code.trim());
 inlineScripts.forEach((code, index) => new vm.Script(code, { filename: `v5/wishmap.html#script-${index + 1}` }));
 const generated = readFileSync(resolve(process.cwd(), "src/v5-assets.ts"), "utf8");
-const match = generated.match(/^export const v5Files = (.*);\\s*$/s);
+const match = generated.match(/^export const v5Files = (.*);\s*$/s);
 if (!match) throw new Error("src/v5-assets.ts has an unexpected format");
 const embedded = JSON.parse(match[1]);
 for (const key of Object.keys(files)) {
