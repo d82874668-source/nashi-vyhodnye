@@ -7,7 +7,8 @@
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
     "build:assets": "node scripts/build-assets.mjs",
-    "check:frontend": "node scripts/check-frontend.mjs"
+    "check:frontend": "node scripts/check-frontend.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261201.1",
