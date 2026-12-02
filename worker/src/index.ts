@@ -330,7 +330,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
     const cfg = await readAdminConfig(db); const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
     const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
-    const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => todayN() + i));
+    const baseDay = isDay(body.today) ? dnum(body.today) : todayN();
+    const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => baseDay + i));
     const restDays = upcoming.filter(x => x.status === "rest").slice(0, 2).map(x => x.day);
     const restForecast = restDays.map((day: string) => {
       const i = d.time.indexOf(day);
