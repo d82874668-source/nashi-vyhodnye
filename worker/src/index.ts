@@ -605,7 +605,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     else await db.prepare("INSERT INTO place_reviews(pair_id,name,city,address,rating,comment,created_by) VALUES(?,?,?,?,?,?,?)").bind(pairOf(u),name,city,address,rating,comment,u.tg_id).run();
     return json({ok:true,updated:!!existing});
   }
-  if (m === "DELETE" && (g=path.match(/^\\/place-reviews\\/(\\d+)$/))) {
+  if (m === "DELETE" && (g=path.match(/^\/place-reviews\/(\d+)$/))) {
     const result=await db.prepare("DELETE FROM place_reviews WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
     if(!result.meta.changes)throw new HttpErr(404,"Оценка не найдена");
     return json({ok:true});
