@@ -45,8 +45,8 @@
 
 <section class="section weather-section" id="weather-section">
   <div class="section-head"><div><span class="eyebrow">ПРОГНОЗ И ПОГОДНЫЕ УСЛОВИЯ</span><h2>Погода в <span id="weatherCity">вашем городе</span></h2><p>Подробно и простыми словами — сейчас и на ближайшую неделю.</p></div><button id="refreshWeather" class="refresh-btn" aria-label="Обновить погоду" title="Обновить погоду">↻</button></div>
-  <div class="weather-current">
-    <div class="weather-current-main"><div class="weather-icon" id="weatherIcon">☀</div><div><span class="eyebrow">СЕЙЧАС</span><strong id="weatherTemp">—°</strong><b id="weatherCondition">Загружаем прогноз…</b><small id="weatherFeels">Ощущается как —°</small></div></div>
+  <div class="weather-current" aria-busy="false">
+    <div class="weather-current-main"><div class="weather-icon" id="weatherIcon">☀</div><div><span class="eyebrow">СЕЙЧАС</span><strong id="weatherTemp">—°</strong><b id="weatherCondition" aria-live="polite" aria-atomic="true">Загружаем прогноз…</b><small id="weatherFeels">Ощущается как —°</small></div></div>
     <div class="weather-details">
       <div class="weather-detail"><span>Влажность</span><strong id="weatherHumidity">—</strong></div>
       <div class="weather-detail"><span>Ветер</span><strong id="weatherWind">—</strong><small id="weatherGust">Порывы —</small></div>
