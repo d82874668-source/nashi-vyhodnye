@@ -534,3 +534,18 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .mini-month{padding:7px 3px}
  .mini-day{height:19px;font-size:7px}
 }
+
+
+/* Upcoming consecutive days off */
+.free-windows{margin:0 0 22px;padding:13px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.free-windows-title{display:grid;gap:4px;margin-bottom:10px}
+.free-windows-title strong{font:700 13px Manrope,sans-serif;color:var(--deep)}
+.free-windows-title small,.free-windows-empty{font-size:10px;color:var(--muted);line-height:1.45}
+.free-window-list{display:grid;gap:7px}
+.free-window{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:left;color:var(--ink)}
+.free-window span{display:grid;gap:3px}
+.free-window strong{font:700 11px Manrope,sans-serif;color:var(--deep);text-transform:capitalize}
+.free-window small{font-size:9px;color:var(--muted)}
+.free-window i{font-style:normal;font-size:9px;color:var(--accent);white-space:nowrap}
+.free-window:active{transform:scale(.99)}
+.free-windows-empty{padding:10px 0}
