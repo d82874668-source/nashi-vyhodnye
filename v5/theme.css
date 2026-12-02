@@ -310,3 +310,13 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .shared-plans .section-head p{max-width:520px}
 .shared-plan{transition:border-color .18s ease,background .18s ease}
 .shared-plan:focus-within{border-color:var(--deep)}
+
+/* Управление выбранным днём календаря */
+.selected-day-wrap{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.selected-day-info{min-width:180px;flex:1}
+.calendar-actions{display:flex;gap:7px;flex-wrap:wrap}
+.calendar-action{border:1px solid #e1e3da;background:#fffdf9;color:#536354;border-radius:9px;padding:9px 12px;font:600 12px Manrope, sans-serif;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s}
+.calendar-action.active{background:#405e50;border-color:#405e50;color:#fff}
+.calendar-action:disabled{opacity:.42;cursor:default}
+.day.vacationday{background:#f5e8d8;color:#8b6842}
+@media(max-width:650px){.selected-day-wrap{align-items:stretch}.calendar-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.calendar-action{padding:10px 8px}}
