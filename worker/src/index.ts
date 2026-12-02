@@ -47,6 +47,12 @@ const DEFAULT_ADMIN_CONFIG = {
   ai: { enabled: true, provider: "auto", openrouterModel: "openai/gpt-4o-mini", groqModel: "llama-3.3-70b-versatile", googleModel: "gemini-2.5-flash", temperature: 0.2, systemPrompt: "" }
 };
 function adminAllowed(u: any, env: Env) { return (env.ADMIN_TG_IDS || "").split(",").map(x => x.trim()).filter(Boolean).includes(String(u.tg_id)); }
+async function logAdminSearch(db: D1Database, event: { pairId?: number; tgId?: number; kind: string; category?: string; city?: string; count?: number; source?: string; ok?: boolean; error?: string }) {
+  try {
+    await db.prepare("INSERT INTO admin_search_log(pair_id,tg_id,kind,category,city,result_count,source,ok,error) VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(event.pairId ?? null, event.tgId ?? null, event.kind, event.category ?? null, event.city ?? null, event.count ?? 0, event.source ?? null, event.ok === false ? 0 : 1, event.error ? String(event.error).slice(0, 180) : null).run();
+  } catch (e) { console.warn("Admin analytics log failed", e); }
+}
 async function readAdminConfig(db: D1Database) {
   await db.prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)").run();
   const row: any = await db.prepare("SELECT value FROM app_settings WHERE key='admin_config'").first();
@@ -178,6 +184,15 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM pairs) pairs,(SELECT COUNT(*) FROM plans) plans").first();
       return json({ config, pair, stats, providers: { openrouter: !!env.OPENROUTER_API_KEY, groq: !!env.GROQ_API_KEY, google: !!env.GOOGLE_OAUTH_TOKEN } });
     }
+    if (m === "GET" && path === "/admin/overview") {
+      const totals: any = await db.prepare("SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM pairs) pairs,(SELECT COUNT(*) FROM plans) plans,(SELECT COUNT(*) FROM plans WHERE day>=date('now','-30 day')) plans30,(SELECT COUNT(*) FROM admin_search_log WHERE created_at>=datetime('now','-7 day')) searches7,(SELECT COUNT(*) FROM admin_search_log WHERE created_at>=datetime('now','-7 day') AND ok=0) errors7").first();
+      const cities: any[] = (await db.prepare("SELECT COALESCE(NULLIF(TRIM(city),''),'Не указан') city,COUNT(*) pairs FROM pairs GROUP BY city ORDER BY pairs DESC,city LIMIT 12").all()).results;
+      const categories: any[] = (await db.prepare("SELECT COALESCE(NULLIF(category,''),'не указана') category,COUNT(*) searches,SUM(result_count) places, SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) errors FROM admin_search_log WHERE created_at>=datetime('now','-7 day') GROUP BY category ORDER BY searches DESC LIMIT 10").all()).results;
+      const recent: any[] = (await db.prepare("SELECT kind,category,city,result_count,source,ok,error,created_at FROM admin_search_log ORDER BY id DESC LIMIT 12").all()).results;
+      let active7 = 0;
+      try { const a: any = await db.prepare("SELECT COUNT(DISTINCT tg_id) n FROM user_presence WHERE last_seen>=?").bind(Date.now()-7*86400000).first(); active7 = Number(a?.n || 0); } catch {}
+      return json({ totals: { ...totals, active7 }, cities, categories, recent });
+    }
     if (m === "PUT" && path === "/admin/config") {
       const current = await readAdminConfig(db);
       const incoming = body.config || {};
@@ -255,7 +270,18 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "GET" && path === "/weather") { const c = await coords(); return json(await weather(c.lat, c.lon)); }
   if (m === "GET" && path === "/categories") return json(Object.keys(CATS));
-  if (m === "GET" && path === "/places") { const c = await coords(); return json(await places(new URL(req.url).searchParams.get("category") || "", c.lat, c.lon)); }
+  if (m === "GET" && path === "/places") {
+    const c = await coords(), category = new URL(req.url).searchParams.get("category") || "";
+    const pair: any = await db.prepare("SELECT city FROM pairs WHERE id=?").bind(pairOf(u)).first();
+    try {
+      const found = await places(category, c.lat, c.lon);
+      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, count: found.length });
+      return json(found);
+    } catch (e) {
+      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, ok: false, error: e instanceof Error ? e.message : "Search failed" });
+      throw e;
+    }
+  }
   if (m === "POST" && path === "/ai") {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
     const cfg = await readAdminConfig(db); const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
@@ -310,7 +336,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     }
     found = balanced.slice(0, 24);
     const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
-    if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
+    if (!found.length) {
+      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: 0, source: "rules", ok: false, error: "Не найдено проверенных мест" });
+      return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
+    }
     const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, избегать_улицы_при_дожде_от_40_процентов_или_ветре_от_35_кмч_или_температуре_ниже_4_или_выше_33: true, если_погода_неподходящая_выбирать_крытые_места: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
     const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. ПЛАНИРУЙ ЦЕЛЫЙ ДЕНЬ, А НЕ СПИСОК ПОХОЖИХ ЗАВЕДЕНИЙ. Погода — обязательный фильтр: перед каждым уличным эпизодом проверь почасовой прогноз именно на это время; при вероятности дождя от 40%, осадках, сильном ветре от 35 км/ч, температуре ниже 4°C или выше 33°C не планируй парк, набережную и долгую прогулку — выбирай крытые варианты. Не ориентируйся только на погоду сейчас или среднесуточный прогноз. Если почасового прогноза нет, честно сообщи, что погоду на часы подтвердить не удалось, и не выдавай уличный план за проверенный. Разнообразие обязательно: максимум ОДНА кофейня/кофе-пауза за весь день; максимум один ресторан, если это не обосновано разными приёмами пищи; не повторяй тип активности и не предлагай несколько заведений одного формата. Собери 3–4 разных этапа дня, если найденных мест достаточно. Если мест недостаточно — лучше меньше пунктов, чем повторы. Учитывай настроение, бюджет и посещённые места. Разнообразь досуг: компьютерные клубы, катки, лыжи и горнолыжные курорты, квадроциклы, зоопарки, океанариумы, конные прогулки, скалодромы, верёвочные и батутные парки, квесты, лазертаг, парки приключений, музеи, SPA-центры, бани и хамамы, сауны, массажные салоны, бары, пабы, винные бары, ночные клубы, кальянные и пивоварни, а также другие найденные категории. Разделяй спокойный отдых и ночные развлечения: не ставь бар или клуб утром, учитывай время работы и возрастные ограничения. Не предлагай алкогольные заведения как обязательную часть плана и не выдумывай наличие кухни или конкретных услуг. Сезонные активности предлагай только когда они реально уместны: лыжи — при зимних условиях и подтверждённом подходящем месте; квадроциклы и конные прогулки — только при подходящей погоде. Не выдумывай, что в заведении есть услуга, если категория и данные этого не подтверждают. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
     const prompt = JSON.stringify(ctx);
@@ -332,9 +361,16 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     }});
     const orderedProviders = cfg.ai.provider === "auto" ? providers : [...providers.filter(p => p.name === cfg.ai.provider), ...providers.filter(p => p.name !== cfg.ai.provider)];
     for (const provider of (cfg.ai.enabled ? orderedProviders : [])) {
-      try { const text = await provider.run(); return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text }); }
-      catch (e) { console.warn("AI provider failed:", provider.name, e); }
+      try {
+        const text = await provider.run();
+        await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: provider.name });
+        return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text });
+      } catch (e) {
+        await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai_provider", city: pair.city, count: found.length, source: provider.name, ok: false, error: e instanceof Error ? e.message : "AI provider failed" });
+        console.warn("AI provider failed:", provider.name, e);
+      }
     }
+    await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules", ok: false, error: "Все ИИ-провайдеры недоступны" });
     return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
   }
   if (m === "GET" && path === "/plans") {
