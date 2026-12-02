@@ -131,3 +131,25 @@ test("captures softer exclusions", () => {
     { kind: "avoid", value: "шумных клубов" }
   );
 });
+
+import { extractImplicitCoupleSignal } from "../src/couple-preferences.ts";
+
+test("detects an informal shared positive outing signal", () => {
+  assert.deepEqual(extractImplicitCoupleSignal("Нам очень зашло море"), {
+    kind: "like", scope: "shared", value: "море"
+  });
+});
+
+test("detects an informal individual negative outing signal", () => {
+  assert.deepEqual(extractImplicitCoupleSignal("Мне не понравились шумные клубы"), {
+    kind: "dislike", scope: "individual", value: "шумные клубы"
+  });
+});
+
+test("does not turn an unrelated passing opinion into an outing preference", () => {
+  assert.equal(extractImplicitCoupleSignal("Мне очень нравится эта погода"), null);
+});
+
+test("does not infer a preference from an ambiguous short reply", () => {
+  assert.equal(extractImplicitCoupleSignal("Мне понравилось"), null);
+});
