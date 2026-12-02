@@ -50,7 +50,7 @@ export async function processTelegramPhoto(env:PhotoEnv,message:any):Promise<Pho
     form.append("model",String(env.PHOTO_EDIT_MODEL||"gpt-image-2.5-sunburst"));
     form.append("prompt","Edit the supplied photograph according to the user's instruction. Preserve people's identity, natural appearance, pose and important details unless explicitly asked to change them. Make only the requested changes and produce a realistic polished result. User instruction: "+instruction);
     form.append("output_format","png");
-    form.append("image[]",new File([bytes],mime==="image/png"?"photo.png":mime==="image/webp"?"photo.webp":"photo.jpg",{type:mime}));
+    form.append("image[]",new File([bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer],mime==="image/png"?"photo.png":mime==="image/webp"?"photo.webp":"photo.jpg",{type:mime}));
     const r=await fetch("https://api.openai.com/v1/images/edits",{method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(120000)});
     if(!r.ok){const detail=await r.text().catch(()=>"");console.warn("Photo edit API failed",r.status,detail.slice(0,400));throw new Error(r.status===401?"Ключ OpenAI недействителен. Проверьте OPENAI_API_KEY.":r.status===429?"Сервис обработки изображений временно ограничил запрос. Попробуйте позже.":"Не получилось обработать фото. Попробуйте уточнить запрос или отправить его ещё раз.");}
     const result:any=await r.json(),encoded=result?.data?.[0]?.b64_json;
@@ -76,7 +76,7 @@ export async function processTelegramPhoto(env:PhotoEnv,message:any):Promise<Pho
   return {kind:"analysis",text:answer.slice(0,3500)};
 }
 export async function sendTelegramPhoto(env:PhotoEnv,chatId:number,photo:Uint8Array,caption:string,replyTo?:number):Promise<boolean>{
-  const form=new FormData();form.append("chat_id",String(chatId));form.append("photo",new File([photo],"katyusha-edited.png",{type:"image/png"}));form.append("caption",caption.slice(0,900));
+  const form=new FormData();form.append("chat_id",String(chatId));form.append("photo",new File([photo.buffer.slice(photo.byteOffset,photo.byteOffset+photo.byteLength) as ArrayBuffer],"katyusha-edited.png",{type:"image/png"}));form.append("caption",caption.slice(0,900));
   if(replyTo)form.append("reply_parameters",JSON.stringify({message_id:replyTo,allow_sending_without_reply:true}));
   const r=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendPhoto",{method:"POST",body:form});
   if(!r.ok){console.warn("Telegram sendPhoto failed",r.status,(await r.text()).slice(0,400));return false;}
