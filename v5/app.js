@@ -438,6 +438,7 @@ function daysUntilEvent(event){
 function renderImportantDates(){
  const host=$('#importantDatesList');if(!host)return;
  const items=[...(state.importantDates||[])].sort((a,b)=>daysUntilEvent(a)-daysUntilEvent(b));
+ const count=$('#importantDatesCount');if(count)count.textContent=items.length+' '+(items.length===1?'дата':items.length>=2&&items.length<=4?'даты':'дат');
  host.innerHTML=items.length?items.map(x=>{
   const left=daysUntilEvent(x),label=left===0?'Сегодня':left===1?'Завтра':left>1?'Через '+left+' дн.':'Дата прошла';
   const date=parse(x.event_date).toLocaleDateString('ru-RU',x.repeat_yearly?{day:'numeric',month:'long'}:{day:'numeric',month:'long',year:'numeric'});
