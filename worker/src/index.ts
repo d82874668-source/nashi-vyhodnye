@@ -189,9 +189,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const cities: any[] = (await db.prepare("SELECT COALESCE(NULLIF(TRIM(city),''),'Не указан') city,COUNT(*) pairs FROM pairs GROUP BY city ORDER BY pairs DESC,city LIMIT 12").all()).results;
       const categories: any[] = (await db.prepare("SELECT COALESCE(NULLIF(category,''),'не указана') category,COUNT(*) searches,SUM(result_count) places, SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) errors FROM admin_search_log WHERE created_at>=datetime('now','-7 day') GROUP BY category ORDER BY searches DESC LIMIT 10").all()).results;
       const recent: any[] = (await db.prepare("SELECT kind,category,city,result_count,source,ok,error,created_at FROM admin_search_log ORDER BY id DESC LIMIT 12").all()).results;
+      const pairs: any[] = (await db.prepare("SELECT p.id,p.city,p.lat,p.lon,COUNT(u.tg_id) members FROM pairs p LEFT JOIN users u ON u.pair_id=p.id GROUP BY p.id ORDER BY p.id DESC LIMIT 50").all()).results;
       let active7 = 0;
       try { const a: any = await db.prepare("SELECT COUNT(DISTINCT tg_id) n FROM user_presence WHERE last_seen>=?").bind(Date.now()-7*86400000).first(); active7 = Number(a?.n || 0); } catch {}
-      return json({ totals: { ...totals, active7 }, cities, categories, recent });
+      return json({ totals: { ...totals, active7 }, cities, categories, recent, pairs });
     }
     if (m === "PUT" && path === "/admin/config") {
       const current = await readAdminConfig(db);
@@ -227,6 +228,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         await db.prepare("UPDATE pairs SET city=?,lat=?,lon=? WHERE id=?").bind(city, lat, lon, u.pair_id).run();
       }
       return json({ ok: true, config });
+    }
+    if (m === "PUT" && (g = path.match(/^\/admin\/cities\/(\d+)$/))) {
+      const city = str(body.city, 80, true), lat = body.lat === null || body.lat === "" ? null : num(body.lat), lon = body.lon === null || body.lon === "" ? null : num(body.lon);
+      if ((lat === null) !== (lon === null) || (lat !== null && (lat < -90 || lat > 90)) || (lon !== null && (lon < -180 || lon > 180))) throw new HttpErr(400, "Проверьте координаты: широта от −90 до 90, долгота от −180 до 180");
+      const result = await db.prepare("UPDATE pairs SET city=?,lat=?,lon=? WHERE id=?").bind(city, lat, lon, Number(g[1])).run();
+      if (!result.meta.changes) throw new HttpErr(404, "Пара не найдена");
+      return json({ ok: true });
     }
     throw new HttpErr(404, "Раздел администратора не найден");
   }
