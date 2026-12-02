@@ -54,7 +54,8 @@ async function weather(lat: number, lon: number) {
   const params = new URLSearchParams({
     latitude: String(lat), longitude: String(lon), timezone: "auto", forecast_days: "7",
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m",
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max"
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max",
+    hourly: "temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m"
   });
   const r = await fetch("https://api.open-meteo.com/v1/forecast?" + params.toString(), { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new HttpErr(502, "Не удалось получить прогноз погоды, попробуйте позже");
@@ -212,7 +213,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
     const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => todayN() + i));
     const restDays = upcoming.filter(x => x.status === "rest").slice(0, 2).map(x => x.day);
-    const restForecast = restDays.map((day: string) => { const i = d.time.indexOf(day); return i >= 0 ? { day, description: weatherDescription(d.weather_code[i]), max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rainChance: d.precipitation_probability_max[i], rainMm: d.precipitation_sum[i], wind: d.wind_speed_10m_max[i] } : null; }).filter(Boolean);
+    const restForecast = restDays.map((day: string) => {
+      const i = d.time.indexOf(day);
+      const hours = (w.hourly?.time || []).map((time: string, n: number) => ({ time, n }))
+        .filter((x: any) => x.time.startsWith(day) && [9, 12, 15, 18, 21].includes(Number(x.time.slice(11, 13))))
+        .map((x: any) => ({ time: x.time.slice(11, 16), temperature: w.hourly.temperature_2m[x.n], feelsLike: w.hourly.apparent_temperature[x.n], description: weatherDescription(w.hourly.weather_code[x.n]), rainChance: w.hourly.precipitation_probability[x.n], rainMm: w.hourly.precipitation[x.n], wind: w.hourly.wind_speed_10m[x.n] }));
+      return i >= 0 ? { day, description: weatherDescription(d.weather_code[i]), max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rainChance: d.precipitation_probability_max[i], rainMm: d.precipitation_sum[i], wind: d.wind_speed_10m_max[i], hours } : null;
+    }).filter(Boolean);
     const forecastIndex = restDays.length ? Math.max(0, d.time.indexOf(restDays[0])) : 0;
     const [mo, weatherCats] = mood(d.temperature_2m_max[forecastIndex], d.precipitation_probability_max[forecastIndex] ?? 0, d.wind_speed_10m_max[forecastIndex]);
     const pref = str(body.mood, 30);
@@ -222,10 +229,22 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
+    // Deterministic variety guard: cap coffee stops and remove duplicate venue names.
+    const outdoorUnsafe = restForecast.some((f: any) => f.rainChance >= 40 || f.rainMm >= 1 || f.wind >= 35 || f.min <= 3 || f.max >= 34);
+    if (outdoorUnsafe) found = found.filter(x => x.category !== "park");
+    const uniqueNames = new Set<string>(), categoryCounts: Record<string, number> = {};
+    found = found.filter(x => {
+      const name = String(x.name || "").trim().toLocaleLowerCase();
+      if (!name || uniqueNames.has(name)) return false;
+      uniqueNames.add(name);
+      const cap = x.category === "cafe" ? 1 : x.category === "restaurant" ? 1 : 3;
+      categoryCounts[x.category] = (categoryCounts[x.category] || 0) + 1;
+      return categoryCounts[x.category] <= cap;
+    });
     const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
     if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
-    const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
-    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\n\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
+    const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, избегать_улицы_при_дожде_от_40_процентов_или_ветре_от_35_кмч_или_температуре_ниже_4_или_выше_33: true, если_погода_неподходящая_выбирать_крытые_места: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
+    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. ПЛАНИРУЙ ЦЕЛЫЙ ДЕНЬ, А НЕ СПИСОК ПОХОЖИХ ЗАВЕДЕНИЙ. Погода — обязательный фильтр: перед каждым уличным эпизодом проверь почасовой прогноз именно на это время; при вероятности дождя от 40%, осадках, сильном ветре от 35 км/ч, температуре ниже 4°C или выше 33°C не планируй парк, набережную и долгую прогулку — выбирай крытые варианты. Не ориентируйся только на погоду сейчас или среднесуточный прогноз. Если почасового прогноза нет, честно сообщи, что погоду на часы подтвердить не удалось, и не выдавай уличный план за проверенный. Разнообразие обязательно: максимум ОДНА кофейня/кофе-пауза за весь день; максимум один ресторан, если это не обосновано разными приёмами пищи; не повторяй тип активности и не предлагай несколько заведений одного формата. Собери 3–4 разных этапа дня, если найденных мест достаточно. Если мест недостаточно — лучше меньше пунктов, чем повторы. Учитывай настроение, бюджет и посещённые места. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: () => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
