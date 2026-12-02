@@ -323,11 +323,17 @@ function openRelationshipDateForm(){
  $('#relationshipDateForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{const value=$('#relationshipStartDate').value;await api('/relationship-start-date',{method:'PUT',body:JSON.stringify({start_date:value})});state.pair.relationship_start_date=value;closeModal();renderRelationshipStory();toast('Дата вашей истории сохранена для вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
 }
 function openStoryBook(){
- const events=buildTimeline().filter(x=>x.type!=='plan'||x.status==='План выбрали оба');
- const start=state.pair?.relationship_start_date;
+ const all=buildTimeline().filter(x=>x.type!=='plan'||x.status==='План выбрали оба');
+ const events=all.slice(0,40).sort((a,b)=>String(a.sort||'').localeCompare(String(b.sort||'')));
+ const start=state.pair?.relationship_start_date,photos=events.filter(x=>x.photo).length;
+ const yearOf=x=>{const raw=String(x.date||'');if(/^\d{4}/.test(raw))return raw.slice(0,4);const d=new Date(raw);return Number.isNaN(d.getTime())?'Без даты':String(d.getFullYear())};
+ const groups={};events.forEach(x=>(groups[yearOf(x)]??=[]).push(x));
+ const typeNames={memory:'Воспоминание',plan:'Общий план',place:'Место',date:'Важная дата',wish:'Исполненная мечта'};
+ const chapters=Object.entries(groups).map(([year,items])=>'<section class="story-book-chapter"><h3 class="story-book-year">'+esc(year==='Без даты'?year:'Глава '+year)+'</h3>'+items.map(x=>'<article class="story-book-entry '+(x.photo?'has-photo':'')+'">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(typeNames[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join('')+'</section>').join('');
  const cover=start?'<p class="story-book-date">Вместе с '+esc(timelineDateLabel(start))+'</p>':'<p class="story-book-date">Наша общая история</p>';
- const pages=events.length?events.slice(0,40).map(x=>'<article class="story-book-entry">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(({memory:'Воспоминание',plan:'Общий план',place:'Место',date:'Важная дата',wish:'Исполненная мечта'})[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join(''):'<p class="empty-state">Пока недостаточно записей. Сохраняйте воспоминания, места и важные события — они соберутся в книгу.</p>';
- overlay('<div class="story-book-content"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · АЛЬБОМ ДВОИХ</span><h2>Наша история</h2>'+cover+'<div class="story-book-pages">'+pages+'</div></div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printStoryBook" '+(events.length?'':'disabled')+'>Распечатать / сохранить PDF</button><button class="quiet-btn" id="closeStoryBook">Закрыть</button></div>');
+ const summary='<div class="story-book-summary"><span><b>'+events.length+'</b> событий</span><span><b>'+photos+'</b> фотографий</span><span><b>'+Object.keys(groups).filter(x=>x!=='Без даты').length+'</b> лет в книге</span></div>';
+ const pages=events.length?chapters:'<p class="empty-state">Пока недостаточно записей. Сохраняйте воспоминания, места и важные события — они соберутся в книгу.</p>';
+ overlay('<div class="story-book-content"><div class="story-book-cover"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · АЛЬБОМ ДВОИХ</span><h2>Наша история</h2>'+cover+summary+'<span class="story-book-cover-mark">∞</span></div><div class="story-book-pages">'+pages+'</div>'+(all.length>40?'<p class="story-book-limit">В книгу включены 40 последних записей.</p>':'')+'</div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printStoryBook" '+(events.length?'':'disabled')+'>Распечатать / сохранить PDF</button><button class="quiet-btn" id="closeStoryBook">Закрыть</button></div>');
  $('#closeStoryBook').onclick=closeModal;
  $('#printStoryBook').onclick=()=>window.print();
 }
