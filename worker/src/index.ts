@@ -1093,7 +1093,24 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
         const rad=(v:number)=>v*Math.PI/180,d1=rad(x-a),d2=rad(y-b),h=Math.sin(d1/2)**2+Math.cos(rad(a))*Math.cos(rad(x))*Math.sin(d2/2)**2;
         return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
       };
-      const combined=[...curated.map(p=>({...p,fee:null,hours:"нет данных",map:p.website||`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}`,source:"каталог"})),...discovered.flat()];
+      let katyushaPlaces: any[] = [];
+      try {
+        const catalog = await loadKatyushaCatalog();
+        const allowed = preference === "romantic"
+          ? new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","hookah_lounge","nightclub","shopping_mall","aquapark"])
+          : preference === "active"
+            ? new Set(["pc_club","karting","aquapark","adventure_park","nightclub","hookah_lounge","shopping_mall"])
+            : preference === "calm"
+              ? new Set(["spa","park","museum","cafe","restaurant","attraction","viewpoint"])
+              : new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","pc_club","hookah_lounge","nightclub","shopping_mall","aquapark","adventure_park"]);
+        katyushaPlaces = catalog.filter(p => cityMatchesCatalog(String(p.city || ""), String(pair.city || "")))
+          .map(p => ({ ...p, name:p.title, lat:p.latitude, lon:p.longitude, category:katyushaAppCategory(p.category), image_url:p.image || null,
+            hours:p.opening_hours || "нет данных", fee:null, website:p.website || null,
+            map:p.map_url || `https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}`,
+            source:"каталог Катюши", verification_status:p.verification_status || "unverified", is_approx:!!p.is_approx }))
+          .filter(p => allowed.has(p.category));
+      } catch (error) { console.warn("Katyusha catalog lookup failed", error); }
+      const combined=[...katyushaPlaces,...curated.map(p=>({...p,fee:null,hours:"нет данных",map:p.website||`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}`,source:"каталог"})),...discovered.flat()];
       const unique=new Map<string,any>();
       for(const place of combined){
         if(place.lat==null||place.lon==null||!place.name)continue;
@@ -1101,7 +1118,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
         if(meters>radius)continue;
         const key=String(place.name).trim().toLocaleLowerCase("ru");
         const current=unique.get(key);
-        if(!current||meters<current.distance_m)unique.set(key,{name:place.name,category:place.category,address:place.address||"адрес не указан",distance_m:Math.round(meters),distance_km:Number((meters/1000).toFixed(1)),hours:place.hours||"нет данных",fee:place.fee||null,website:place.website||null,map:place.map||null,description:place.description||"",source:place.source||"OpenStreetMap"});
+        if(!current||meters<current.distance_m)unique.set(key,{name:place.name,category:place.category,address:place.address||"адрес не указан",distance_m:Math.round(meters),distance_km:Number((meters/1000).toFixed(1)),hours:place.hours||"нет данных",fee:place.fee||null,website:place.website||null,map:place.map||null,image_url:place.image_url||place.image||null,description:place.description||"",source:place.source||"OpenStreetMap",verification_status:place.verification_status||null,is_approx:!!place.is_approx});
       }
       const visited = (preferences.results as any[]).filter(x=>x.kind==="visited").map(x=>String(x.value).toLocaleLowerCase("ru"));
       const poorlyRated = (placeReviews.results as any[]).filter(x=>Number(x.rating)<=6).map(x=>(String(x.name)+" "+String(x.address)).toLocaleLowerCase("ru"));
