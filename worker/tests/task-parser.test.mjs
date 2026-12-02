@@ -93,3 +93,12 @@ test("does not treat an ordinary mention without a score as a review", () => {
 test("accepts a ten point rating", () => {
   assert.equal(extractPlaceReview("Кафе Лето в Баку, оценка 10 из 10").rating, 10);
 });
+
+test("captures explicit visited and disliked memories", () => {
+  assert.deepEqual(extractCouplePreference("Запомни, что мы уже были в Sea Breeze"), { kind: "visited", value: "Sea Breeze" });
+  assert.deepEqual(extractCouplePreference("Запомни, что нам не зашли шумные клубы"), { kind: "dislike", value: "шумные клубы" });
+});
+
+test("captures places the couple does not want recommended", () => {
+  assert.deepEqual(extractCouplePreference("Не надо предлагать кальянные"), { kind: "avoid", value: "кальянные" });
+});
