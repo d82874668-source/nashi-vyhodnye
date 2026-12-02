@@ -885,3 +885,19 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
   .legend { flex-wrap: wrap; }
   .planner-form { grid-template-columns: 1fr; }
 }
+
+/* Compact important dates: keep the entire section on one line until expanded. */
+.important-dates-feature{display:flex;align-items:flex-start;gap:10px;padding:12px}
+.important-dates-panel{flex:1;min-width:0;border:0;background:transparent;overflow:visible}
+.important-dates-panel>summary{min-height:42px;padding:6px 8px}
+.important-dates-title{display:grid;gap:2px;min-width:0}
+.important-dates-title .eyebrow{font-size:9px;letter-spacing:.08em}
+.important-dates-title strong{font:700 14px Manrope,sans-serif;letter-spacing:-.2px}
+.important-dates-feature>#addImportantDate{flex:0 0 auto;margin-top:2px}
+.important-dates-panel>.couple-list{padding:8px 8px 2px}
+@media(max-width:370px){
+  .important-dates-feature{gap:6px;padding:10px}
+  .important-dates-title strong{font-size:13px}
+  .important-dates-feature>#addImportantDate{padding:7px 9px;font-size:10px}
+}
+
