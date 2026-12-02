@@ -615,7 +615,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             if (items.length >= 3) break;
           }
           // Complete thin AI plans with distinct real venues instead of leaving empty dayparts.
-          const usedDayParts = new Set(items.map((item: any) => /утр/i.test(item.time) ? "Утро" : /день|после обеда/i.test(item.time) ? "День" : /веч|ноч/i.test(item.time) ? "Вечер" : ""));
+          const usedDayParts = new Set<string>(items.map((item: any) => /утр/i.test(item.time) ? "Утро" : /день|после обеда/i.test(item.time) ? "День" : /веч|ноч/i.test(item.time) ? "Вечер" : ""));
           for (const venue of found) {
             if (items.length >= 3) break;
             if (dayCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
