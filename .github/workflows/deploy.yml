@@ -27,6 +27,7 @@ jobs:
           cp v5/index.html frontend/dist/index.html
           cp v5/theme.css frontend/dist/theme.css
           cp v5/app.js frontend/dist/app.js
+          cp v5/avatar.svg frontend/dist/avatar.svg
       - name: Refresh Worker lockfile
         run: cd worker && npm install --package-lock-only
       - name: Commit lockfile update
