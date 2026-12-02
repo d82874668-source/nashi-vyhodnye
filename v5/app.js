@@ -280,13 +280,33 @@ async function openAdminPanel(){
  }catch(e){toast(e.message)}
 }
 
+let timelineFilter='all';
+function timelineDateLabel(value){
+ if(!value)return 'Дата не указана';
+ const d=new Date(String(value).length===10?value+'T12:00:00':value);
+ return Number.isNaN(d.getTime())?'Дата не указана':d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+}
+function buildTimeline(){
+ const events=[];
+ (state.memories||[]).forEach(x=>events.push({type:'memory',date:x.day,title:x.title,place:x.place,detail:x.comment,photo:x.photo,rating:x.rating,id:x.id,sort:x.day||''}));
+ (state.plans||[]).forEach(x=>events.push({type:'plan',date:x.day,title:x.title,detail:x.note,status:(x.votes||[]).length>=2?'План выбрали оба':'Общий план',sort:x.day||''}));
+ (state.placeReviews||[]).forEach(x=>events.push({type:'place',date:x.created_at,title:x.name,place:[x.city,x.address].filter(Boolean).join(' · '),detail:x.comment,rating:x.rating,sort:x.created_at||''}));
+ (state.importantDates||[]).forEach(x=>events.push({type:'date',date:x.event_date,title:x.title,detail:x.repeat_yearly?'Повторяется каждый год':'Важная дата',sort:x.event_date||''}));
+ completedWishRows().forEach(x=>{const item=x.item||x;const date=item.completed_at||item.completedAt||x.completed_at||item.target_date||x.target_date||'';events.push({type:'wish',date,title:item.title||x.title,detail:item.description||item.note||'Исполненное желание',photo:item.image_url||x.image_url,sort:date||''})});
+ return events.sort((a,b)=>{if(a.sort&&b.sort)return String(b.sort).localeCompare(String(a.sort));if(a.sort)return -1;if(b.sort)return 1;return 0});
+}
 function renderVisited(){
  const items=state.memories||[],n=items.length;
  $('#visitedCount').textContent=n+' '+(n===1?'воспоминание':n>=2&&n<=4?'воспоминания':'воспоминаний');
  $('#visitedList').textContent=n?items.slice(0,4).map(x=>x.title).join(' · '):'Здесь будут ваши совместные открытия.';
  renderAchievements();
  const host=$('#memoryTimeline');if(!host)return;
- host.innerHTML=n?items.map(x=>'<article class="memory-entry">'+(x.photo?'<img class="memory-photo" src="'+esc(x.photo)+'" alt="Фото: '+esc(x.title)+'" loading="lazy">':'')+'<div class="memory-entry-copy"><div class="memory-entry-meta">'+esc(parse(x.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}))+(x.place?' · '+esc(x.place):'')+'</div><strong>'+esc(x.title)+'</strong><p>'+esc(x.comment||'')+'</p><div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div></div></article>').join(''):'<div class="empty-state">Пока нет воспоминаний. Сохраните ваше первое совместное событие.</div>';
+ const events=buildTimeline(),filters=[['all','Всё'],['memory','Воспоминания'],['plan','Планы'],['place','Места'],['date','Важные даты'],['wish','Исполненные мечты']];
+ const visible=timelineFilter==='all'?events:events.filter(x=>x.type===timelineFilter);
+ const labels={memory:'Воспоминание',plan:'Общий план',place:'Оценка места',date:'Важная дата',wish:'Исполненная мечта'};
+ host.innerHTML='<div class="timeline-toolbar"><div class="timeline-filters">'+filters.map(x=>'<button type="button" class="timeline-filter '+(timelineFilter===x[0]?'active':'')+'" data-timeline-filter="'+x[0]+'" aria-pressed="'+(timelineFilter===x[0])+'">'+x[1]+'</button>').join('')+'</div><span class="timeline-total">'+visible.length+' событий</span></div>'+
+ (visible.length?'<div class="timeline-list">'+visible.map(x=>'<article class="timeline-event timeline-'+x.type+'">'+(x.photo?'<img class="timeline-photo" src="'+esc(x.photo)+'" alt="" loading="lazy">':'<span class="timeline-marker" aria-hidden="true"></span>')+'<div class="timeline-event-copy"><div class="timeline-event-meta"><span>'+labels[x.type]+'</span><time>'+esc(timelineDateLabel(x.date))+'</time></div><strong>'+esc(x.title||'Без названия')+'</strong>'+(x.place?'<small>'+esc(x.place)+'</small>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<span class="timeline-score">'+esc(x.rating)+'/10</span>':'')+(x.type==='memory'?'<div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div>':'')+(x.status?'<small class="timeline-status">'+esc(x.status)+'</small>':'')+'</div></article>').join('')+'</div>':'<div class="empty-state">'+(events.length?'В этой категории пока нет событий.':'Здесь пока пусто. Сохраняйте совместные дни, планы и впечатления — они появятся в вашей хронике.')+'</div>');
+ host.querySelectorAll('[data-timeline-filter]').forEach(button=>button.addEventListener('click',()=>{timelineFilter=button.dataset.timelineFilter;renderVisited()}));
 }
 function wishProgress(item){
  if(item?.done||item?.completed)return 100;
