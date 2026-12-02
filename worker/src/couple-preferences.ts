@@ -227,6 +227,31 @@ export function buildCoupleProfile(input: CoupleProfileInput) {
     rating: row.rating == null ? null : Number(row.rating),
     comment: String(row.comment || "").slice(0, 160)
   }));
+  // Low ratings from both the dedicated review list and saved visit memories are hard planner exclusions.
+  // Keep the reason and source so the model can explain why a venue was skipped.
+  const lowRatedPlaces = [
+    ...reviews.filter(row => row.name && Number.isFinite(Number(row.rating)) && Number(row.rating) <= 6).map(row => ({
+      place: String(row.name).slice(0, 100),
+      rating: Number(row.rating),
+      comment: String(row.comment || "").slice(0, 160),
+      source: "place_review"
+    })),
+    ...memories.filter(row => (row.place || row.title) && row.rating != null && Number.isFinite(Number(row.rating)) && Number(row.rating) <= 6).map(row => ({
+      place: String(row.place || row.title).slice(0, 100),
+      rating: Number(row.rating),
+      comment: String(row.comment || "").slice(0, 160),
+      source: "visit_memory"
+    }))
+  ];
+  const uniqueLowRatedPlaces = lowRatedPlaces.filter((row, index, all) =>
+    all.findIndex(other => samePlaceLabel(other.place, row.place)) === index
+  ).slice(0, 12);
+  const rejectedOptions = decisions.filter(row => String(row.event || "") === "rejected" && row.option)
+    .slice(0, 10).map(row => ({
+      option: String(row.option).slice(0, 100),
+      reason: String(row.reason || "").slice(0, 160),
+      author: authorOf(row)
+    }));
   const decisionReasons = decisions.slice(0, 10).map(row => ({
     event: String(row.event || ""),
     option: String(row.option || "").slice(0, 100),
@@ -242,6 +267,8 @@ export function buildCoupleProfile(input: CoupleProfileInput) {
     current_budget: budgets[0] || null,
     memorable_place_experiences: ratedPlaces.filter(row => row.rating >= 9 || row.rating <= 6).slice(0, 8),
     recent_visits: recentVisits,
+    low_rated_places: uniqueLowRatedPlaces,
+    rejected_options: rejectedOptions,
     decision_reasons: decisionReasons
   };
 }
