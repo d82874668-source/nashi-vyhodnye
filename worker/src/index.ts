@@ -230,8 +230,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
     // Deterministic variety guard: cap coffee stops and remove duplicate venue names.
-    const outdoorUnsafe = restForecast.some((f: any) => f.rainChance >= 40 || f.rainMm >= 1 || f.wind >= 35 || f.min <= 3 || f.max >= 34);
-    if (outdoorUnsafe) found = found.filter(x => x.category !== "park");
+    const hasSafeOutdoorSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.rainMm < 1 && h.wind < 35 && h.temperature >= 4 && h.temperature <= 33));
+    if (!hasSafeOutdoorSlot) found = found.filter(x => x.category !== "park");
     const uniqueNames = new Set<string>(), categoryCounts: Record<string, number> = {};
     found = found.filter(x => {
       const name = String(x.name || "").trim().toLocaleLowerCase();
