@@ -692,3 +692,6 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .poll-option-count small{color:var(--muted);font-size:9px;font-weight:500}
 .checklist-item.done{opacity:.72}
 @media(prefers-reduced-motion:reduce){.poll-option-result>i>b{transition:none}}
+
+/* Telegram reminder preference */
+.notify-setting{display:flex;align-items:center;gap:11px;margin:14px 0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}.notify-setting input{width:19px;height:19px;flex:0 0 19px;accent-color:var(--accent)}.notify-setting span{display:grid;gap:3px}.notify-setting strong{font-size:12px;color:var(--ink)}.notify-setting small{font-size:10px;line-height:1.45;color:var(--muted)}
