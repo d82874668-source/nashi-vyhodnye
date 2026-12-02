@@ -896,9 +896,16 @@ async function dueNotes(env: Env) {
     PRIMARY KEY(note_id,tg_id)
   )`).run();
   const now = Math.floor(Date.now()/1000);
-  const due: any[] = (await env.DB.prepare("SELECT id,pair_id,title,due_at FROM notes WHERE completed=0 AND sent_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 100").bind(now).all()).results;
+  const due: any[] = (await env.DB.prepare("SELECT id,pair_id,title,due_at,chat_id FROM notes WHERE completed=0 AND sent_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 100").bind(now).all()).results;
   for (const note of due) {
     const recipients: any[] = (await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=?").bind(note.pair_id).all()).results;
+    if(note.chat_id){
+      const lock=await env.DB.prepare("INSERT OR IGNORE INTO note_deliveries(note_id,tg_id) VALUES(?,0)").bind(note.id).run();
+      if(lock.meta.changes){const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(Number(note.due_at)*1000));const sent=await tgChatSend(env,Number(note.chat_id),"🔔 Напоминание для вас двоих:\n"+note.title+"\n\n"+when);if(!sent)await env.DB.prepare("DELETE FROM note_deliveries WHERE note_id=? AND tg_id=0").bind(note.id).run();}
+      const delivered:any=await env.DB.prepare("SELECT 1 ok FROM note_deliveries WHERE note_id=? AND tg_id=0").bind(note.id).first();
+      if(delivered)await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
+      continue;
+    }
     if (!recipients.length) continue;
     const date = new Date(Number(note.due_at)*1000);
     const when = new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(date);
