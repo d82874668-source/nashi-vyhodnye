@@ -385,8 +385,16 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   throw new HttpErr(404, "Не найдено");
 }
 
-async function tgSend(env: Env, chat: number, text: string, markup?: unknown) {
-  await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text, reply_markup: markup }) }).catch(() => {});
+async function tgSend(env: Env, chat: number, text: string, markup?: unknown): Promise<boolean> {
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chat, text, reply_markup: markup })
+    });
+    if (!r.ok) return false;
+    const data: any = await r.json();
+    return data.ok === true;
+  } catch { return false; }
 }
 
 async function webhook(req: Request, env: Env) {
@@ -400,18 +408,38 @@ async function webhook(req: Request, env: Env) {
 }
 
 async function reminders(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS reminder_log (
+    pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(pair_id,tg_id,day,kind)
+  )`).run();
   const pairs: any[] = (await env.DB.prepare("SELECT id,start_date,lat,lon FROM pairs").all()).results, t = todayN();
   for (const p of pairs) {
     const [a, b] = await status(env, p.id, p.start_date, [t, t + 1]);
     const users: any[] = (await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=? AND notify=1").bind(p.id).all()).results;
-    let text = "";
-    if (a.status === "work" && b.status === "rest") text = "Завтра начинаются выходные: самое время выбрать план.";
-    else if (a.status === "rest") {
+    let notice: { text: string; day: string; kind: string } | null = null;
+    if (a.status === "work" && b.status === "rest") {
+      notice = { text: "Завтра начинаются выходные: самое время выбрать план.", day: b.day, kind: "weekend_start" };
+    } else if (a.status === "rest") {
       const pl: any = await env.DB.prepare("SELECT title FROM plans WHERE pair_id=? AND day=? AND status='confirmed'").bind(p.id, a.day).first();
-      if (pl) text = `Сегодня по плану: ${pl.title}.`;
-      if (p.lat != null && !text) { try { const d = (await weather(p.lat, p.lon)).daily; if ((d.precipitation_probability_max[0] ?? 0) >= 60) text = "Сегодня высока вероятность осадков: откройте приложение и подберите план для непогоды."; } catch { /* погода недоступна */ } }
+      if (pl) notice = { text: `Сегодня по плану: ${pl.title}.`, day: a.day, kind: "confirmed_plan" };
+      if (!notice && p.lat != null) {
+        try {
+          const d = (await weather(p.lat, p.lon)).daily;
+          if ((d.precipitation_probability_max[0] ?? 0) >= 60) notice = {
+            text: "Сегодня высока вероятность осадков: откройте приложение и подберите план для непогоды.",
+            day: a.day, kind: "rainy_day"
+          };
+        } catch { /* погода недоступна */ }
+      }
     }
-    if (text) for (const u of users) await tgSend(env, u.tg_id, text);
+    if (!notice) continue;
+    for (const u of users) {
+      const lock = await env.DB.prepare("INSERT OR IGNORE INTO reminder_log(pair_id,tg_id,day,kind) VALUES(?,?,?,?)").bind(p.id,u.tg_id,notice.day,notice.kind).run();
+      if (!lock.meta.changes) continue;
+      const sent = await tgSend(env, u.tg_id, notice.text);
+      if (!sent) await env.DB.prepare("DELETE FROM reminder_log WHERE pair_id=? AND tg_id=? AND day=? AND kind=?").bind(p.id,u.tg_id,notice.day,notice.kind).run();
+    }
   }
 }
 
