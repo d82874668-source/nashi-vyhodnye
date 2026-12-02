@@ -1,15 +1,47 @@
-# Наши выходные: Telegram Mini App
+# Наши выходные
 
-## Локальный запуск (без Telegram, DEV_MODE=1)
-1. `cp .env.example .env`
-2. Backend: `cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && cp ../.env . && uvicorn app.main:app --reload`
-3. Frontend: `cd frontend && npm i && npm run dev` → http://localhost:5173
-   В браузере пользователь определяется по случайному id в localStorage. Второй профиль: другое окно/режим инкогнито.
-4. В профиле укажите координаты города (например широта/долготу) для погоды и мест.
+Telegram Mini App для совместного планирования выходных.
 
-## Telegram
-1. @BotFather: бот уже создан; `BOT_TOKEN` → в `.env`, `DEV_MODE=0`.
-2. Разверните frontend (`npm run build`, папка `dist` на Cloudflare Pages) и backend (любой хостинг с Python), проксируйте `/api` на backend, HTTPS обязателен.
-3. `WEBAPP_URL` → адрес frontend. @BotFather → `/setmenubutton` с этим адресом.
-4. Бот: `cd bot && pip install -r ../backend/requirements.txt && python bot.py` (рассылает напоминание накануне выходных).
-Приглашение партнёру: профиль → «Пригласить партнёра» → ссылка вида t.me/бот?start=код.
+## Production
+
+- Приложение: https://nashi-vyhodnye.d82874668.workers.dev
+- Telegram-бот: [@KatushaPlansBot](https://t.me/KatushaPlansBot)
+- Репозиторий: https://github.com/d82874668-source/nashi-vyhodnye
+
+## Актуальная архитектура
+
+Продакшен работает на **Cloudflare Workers + D1**. Не запускайте старый Python-бот параллельно с Worker.
+
+- Интерфейс приложения: `v5/index.html`, `v5/app.js`, `v5/theme.css`.
+- Карта желаний: `v5/wishmap.html` (встраивается Worker-ом отдельно).
+- Backend и Telegram webhook: `worker/src/index.ts`.
+- Парсеры задач, предпочтений и отзывов: `worker/src/`.
+- База данных: Cloudflare D1, binding `DB`.
+- Миграции: `worker/migrations/`.
+- Сборка встраиваемых ресурсов: `worker/scripts/build-assets.mjs`.
+- Автопроверка и деплой: `.github/workflows/deploy.yml`.
+
+Telegram webhook принимает обновления по адресу `/tg` и проверяет заголовок `X-Telegram-Bot-Api-Secret-Token`. Секреты `BOT_TOKEN`, `WEBHOOK_SECRET` и ключи AI-провайдеров хранятся в Cloudflare Worker Secrets — не добавляйте их в Git.
+
+Планировщик Worker запускается каждую минуту. Он проверяет отложенные заметки и важные даты, а ежедневные напоминания о выходных отправляет в 09:00 по времени Баку.
+
+## Проверки перед публикацией
+
+Из корня репозитория:
+
+```bash
+cd worker
+npm ci
+npm run build:assets
+npm run check
+npm test
+npm run check:frontend
+```
+
+Workflow дополнительно проверяет зависимости через `npm audit`, применяет D1 migrations и публикует Worker. После изменений проверяйте статус [GitHub Actions](https://github.com/d82874668-source/nashi-vyhodnye/actions).
+
+Для локального запуска Worker используйте `wrangler dev` из папки `worker` и локальные значения окружения в `.dev.vars`. Не копируйте production-секреты в репозиторий.
+
+## Устаревший прототип
+
+Папки `backend/`, `frontend/` и `bot/` содержат раннюю Python/FastAPI/React-версию проекта. Они не входят в текущую production-сборку. В частности, `bot/bot.py` использует отдельную SQLite-базу и не является работающим production-ботом. Не запускайте его как замену Cloudflare webhook без отдельной миграции и настройки.
