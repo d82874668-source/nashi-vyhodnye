@@ -602,23 +602,31 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           verification_status: venue.verification_status || null, is_approx: !!venue.is_approx
         });
         const dayPartTimes = ["Утро", "День", "Вечер"];
+        const getDayPart = (value: unknown): string => {
+          const time = String(value || "").toLowerCase();
+          if (/утр/.test(time)) return "Утро";
+          if (/день|после обеда/.test(time)) return "День";
+          if (/веч|ноч/.test(time)) return "Вечер";
+          return "";
+        };
         for (const date of scheduledRestDays) {
           const sourceDay = Array.isArray(parsed.days) ? parsed.days.find((x: any) => x.date === date) : null;
-          const items: any[] = [], dayCategories = new Set<string>();
+          const items: any[] = [], dayCategories = new Set<string>(), usedDayParts = new Set<string>();
           for (const item of (Array.isArray(sourceDay?.items) ? sourceDay.items : [])) {
             const venue = byName.get(normalizePlaceName(item.place));
-            if (!venue || venue.category !== item.category || dayCategories.has(venue.category) || globalPlanCategories.has(venue.category)) continue;
+            const dayPart = getDayPart(item.time);
+            if (!venue || !dayPart || usedDayParts.has(dayPart) || venue.category !== item.category || dayCategories.has(venue.category) || globalPlanCategories.has(venue.category)) continue;
             if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date)) continue;
-            if (nightlifeCategories.has(venue.category) && !/вечер/i.test(String(item.time))) continue;
+            if (nightlifeCategories.has(venue.category) && dayPart !== "Вечер") continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
             dayCategories.add(venue.category);
             globalPlanCategories.add(venue.category);
+            usedDayParts.add(dayPart);
             if (["cafe","restaurant"].includes(venue.category)) globalLimitedCategories.add(venue.category);
-            items.push(addVenue(venue, String(item.time || "В течение дня"), String(item.reason || "Подходит под ваши предпочтения и условия погоды.")));
+            items.push(addVenue(venue, String(item.time || dayPart), String(item.reason || "Подходит под ваши предпочтения и условия погоды.")));
             if (items.length >= 3) break;
           }
           // Complete thin AI plans with distinct real venues instead of leaving empty dayparts.
-          const usedDayParts = new Set<string>(items.map((item: any) => /утр/i.test(item.time) ? "Утро" : /день|после обеда/i.test(item.time) ? "День" : /веч|ноч/i.test(item.time) ? "Вечер" : ""));
           for (const venue of found) {
             if (items.length >= 3) break;
             if (dayCategories.has(venue.category) || globalPlanCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
