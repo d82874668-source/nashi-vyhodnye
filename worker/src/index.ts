@@ -528,6 +528,20 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       return safeHours.length >= 3 && (f.rainMm ?? 99) < 1.5 && (f.rainChance ?? 100) < 40 && f.wind < 35;
     }).map((f: any) => f.day);
     const hasSafeOutdoorSlot = weatherEligibleDays.length > 0;
+    // Outdoor recommendations must fit the actual time slot, not merely the day's average forecast.
+    const weatherEligibleDayParts = new Map<string, Set<string>>();
+    for (const forecast of restForecast as any[]) {
+      const safeParts = new Set<string>();
+      for (const hour of (forecast.hours || [])) {
+        const hourNumber = Number(String(hour.time || "").slice(0, 2));
+        const safe = (hour.rainChance ?? 100) < 40 && (hour.rainMm ?? 99) < 0.5 && hour.wind < 35 && hour.temperature >= 4 && hour.temperature <= 33;
+        if (!safe) continue;
+        if (hourNumber >= 6 && hourNumber < 12) safeParts.add("Утро");
+        else if (hourNumber >= 12 && hourNumber < 18) safeParts.add("День");
+        else if (hourNumber >= 18 && hourNumber <= 22) safeParts.add("Вечер");
+      }
+      weatherEligibleDayParts.set(forecast.day, safeParts);
+    }
     const hasWinterSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.wind < 35 && h.temperature <= 5));
     // These categories are outdoor or weather-dependent unless the venue's data explicitly proves otherwise.
     const outdoorCategories = new Set(["park","quad_bikes","horse_riding","ropes_course","adventure_park","theme_park","zoo","karting","paintball","water_park","mini_golf"]);
@@ -616,7 +630,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             const venue = byName.get(normalizePlaceName(item.place));
             const dayPart = getDayPart(item.time);
             if (!venue || !dayPart || usedDayParts.has(dayPart) || venue.category !== item.category || dayCategories.has(venue.category) || globalPlanCategories.has(venue.category)) continue;
-            if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date)) continue;
+            if (outdoorCategories.has(venue.category) && !weatherEligibleDayParts.get(date)?.has(dayPart)) continue;
             if (nightlifeCategories.has(venue.category) && dayPart !== "Вечер") continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
             dayCategories.add(venue.category);
@@ -654,8 +668,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             if (dayCategories.has(venue.category) || globalPlanCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
             if (nightlifeCategories.has(venue.category) && usedDayParts.has("Вечер")) continue;
             if (["cafe","restaurant"].includes(venue.category) && globalLimitedCategories.has(venue.category)) continue;
-            const time = dayPartTimes.find(part => !usedDayParts.has(part));
-            if (!time) break;
+            const time = dayPartTimes.find(part => !usedDayParts.has(part) && (!outdoorCategories.has(venue.category) || weatherEligibleDayParts.get(date)?.has(part)));
+            if (!time) continue;
             dayCategories.add(venue.category);
             globalPlanCategories.add(venue.category);
             usedDayParts.add(time);
@@ -707,10 +721,11 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       for (const venue of fallbackRanked) {
         if (items.length >= 3) break;
         if (usedFallbackCategories.has(venue.category)) continue;
-        if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day)) continue;
+        const fallbackTime = fallbackDayParts[items.length];
+        if (outdoorCategories.has(venue.category) && !weatherEligibleDayParts.get(day)?.has(fallbackTime)) continue;
         if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)) continue;
         usedFallbackCategories.add(venue.category);
-        items.push({ time: fallbackDayParts[items.length], place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
+        items.push({ time: fallbackTime, place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
       }
       if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: pair.lat, lon: pair.lon }));
     }
