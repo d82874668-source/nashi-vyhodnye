@@ -831,7 +831,8 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const username = String(env.BOT_USERNAME || "").toLowerCase();
   const mention = !!username && text.toLowerCase().includes("@"+username);
   const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
-  if (!mention && !repliedToBot && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
+  const automaticTask = extractGroupTask(text);
+  if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Могу подсказать идеи, посмотреть общие планы, календарь, важные даты и напоминания. Пока ничего не меняю без вашего участия.");
     return true;
