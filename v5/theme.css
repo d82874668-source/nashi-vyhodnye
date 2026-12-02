@@ -934,3 +934,36 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .weather-section .section-head>div{min-width:0}
 .weather-section .section-head>div .section-collapse-toggle{display:flex;width:max-content;margin:10px 0 0}
 .weather-section .section-head>.refresh-btn{flex:0 0 30px;margin-left:auto}
+
+
+/* Independent section controls: no page-wide collapse control. */
+.section-collapse-toggle,.feature-collapse-toggle{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ border:1px solid var(--line,rgba(80,92,78,.18));
+ background:rgba(255,255,255,.58);color:var(--muted,#667064);
+ border-radius:999px;padding:7px 11px;font:600 11px Manrope,sans-serif;
+ cursor:pointer;white-space:nowrap;transition:background .2s,border-color .2s,color .2s;
+}
+.section-collapse-toggle:hover,.feature-collapse-toggle:hover{
+ background:rgba(255,255,255,.9);border-color:var(--accent,#87977f);color:var(--ink,#29352c);
+}
+.section-collapse-toggle[aria-expanded="true"] .compact-chevron,
+.feature-collapse-toggle[aria-expanded="true"] .compact-chevron{transform:rotate(180deg)}
+.section-head .section-collapse-toggle{flex:0 0 auto;margin-left:auto}
+.planner-top .section-collapse-toggle{margin-left:auto}
+.section.is-collapsed>:not(.section-head){display:none!important}
+.planner-section.is-collapsed>:not(.planner-top){display:none!important}
+.planner-section.is-collapsed{padding-bottom:20px}
+.weather-section .section-head{align-items:center}
+.weather-section .section-head>div{min-width:0}
+.weather-section .section-head>.refresh-btn{flex:0 0 30px;margin-left:auto}
+.weather-section .section-head>.section-collapse-toggle{flex:0 0 auto;margin-left:8px}
+@media(max-width:650px){
+ .section-head .section-collapse-toggle{padding:6px 9px;font-size:10px;margin-left:auto}
+ .section-head{gap:8px}
+ .feature-collapse-toggle{padding:6px 9px;font-size:10px}
+}
+@media(max-width:390px){
+ .section-head .section-collapse-toggle{font-size:0;gap:0;width:30px;height:30px;padding:0}
+ .section-head .section-collapse-toggle .compact-chevron{font-size:17px}
+}
