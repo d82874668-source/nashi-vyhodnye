@@ -23,33 +23,48 @@ const iso = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
 const todayN = () => Math.floor(Date.now() / 864e5);
 const str = (v: unknown, max: number, req = false) => { const s = typeof v === "string" ? v.trim() : ""; if ((req && !s) || s.length > max) throw new HttpErr(400, "Некорректные данные"); return s; };
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+const validCoordinates = (place: any) => {
+  const lat = num(place?.lat), lon = num(place?.lon);
+  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+};
 const haversineKm = (a: any, b: any): number | null => {
-  const lat1 = num(a?.lat), lon1 = num(a?.lon), lat2 = num(b?.lat), lon2 = num(b?.lon);
-  if (lat1 === null || lon1 === null || lat2 === null || lon2 === null) return null;
+  if (!validCoordinates(a) || !validCoordinates(b)) return null;
   const rad = (v: number) => v * Math.PI / 180;
-  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
 function optimizeDayRoute(day: any, origin: any) {
   const source = Array.isArray(day.items) ? day.items : [];
-  if (source.length < 2) return { ...day, items: source.map((item: any) => ({ ...item, distanceFromPreviousKm: null })) };
-  const remaining = [...source], ordered: any[] = [];
-  let current = num(origin?.lat) !== null && num(origin?.lon) !== null ? origin : null;
-  while (remaining.length) {
-    let bestIndex = 0, bestDistance = current ? haversineKm(current, remaining[0]) : null;
-    if (current) for (let i = 1; i < remaining.length; i++) {
-      const distance = haversineKm(current, remaining[i]);
-      if (distance !== null && (bestDistance === null || distance < bestDistance)) { bestIndex = i; bestDistance = distance; }
+  const slotRank = (value: unknown) => {
+    const time = String(value || "").toLowerCase();
+    return /утр/.test(time) ? 0 : /веч|ноч/.test(time) ? 2 : 1;
+  };
+  // Keep morning/day/evening slots intact: a bar or club must never be moved into daytime.
+  const buckets = [0, 1, 2].map(rank => source.filter((item: any) => slotRank(item.time) === rank));
+  const ordered: any[] = [];
+  let current = validCoordinates(origin) ? origin : null;
+  for (const bucket of buckets) {
+    const remaining = [...bucket];
+    while (remaining.length) {
+      let bestIndex = -1, bestDistance: number | null = null;
+      if (current) {
+        for (let i = 0; i < remaining.length; i++) {
+          const distance = haversineKm(current, remaining[i]);
+          if (distance !== null && (bestDistance === null || distance < bestDistance)) {
+            bestIndex = i;
+            bestDistance = distance;
+          }
+        }
+      }
+      // If coordinates are missing, preserve the original relative order instead of guessing.
+      if (bestIndex < 0) bestIndex = 0;
+      const next = remaining.splice(bestIndex, 1)[0];
+      ordered.push({ ...next, distanceFromPreviousKm: bestDistance === null ? null : Math.round(bestDistance * 10) / 10 });
+      current = validCoordinates(next) ? next : null;
     }
-    const next = remaining.splice(bestIndex, 1)[0];
-    ordered.push({ ...next, distanceFromPreviousKm: bestDistance === null ? null : Math.round(bestDistance * 10) / 10 });
-    current = next;
   }
-  const slots = source.map((item: any) => String(item.time || "В течение дня"));
-  const slotRank = (value: string) => /утр/i.test(value) ? 0 : /дн|обед|после обеда/i.test(value) ? 1 : /веч/i.test(value) ? 2 : 1;
-  slots.sort((a: string, b: string) => slotRank(a) - slotRank(b));
-  return { ...day, items: ordered.map((item, index) => ({ ...item, time: slots[index] || item.time })) };
+  return { ...day, items: ordered };
 }
 
 async function auth(req: Request, env: Env) {
