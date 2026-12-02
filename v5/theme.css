@@ -408,3 +408,10 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .note-delete:hover{color:#b45e58}
 .notes-footnote{margin:12px 2px 0}
 @media(max-width:520px){.note-item{padding:13px 14px;gap:10px}.note-copy strong{font-size:14px}.bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.nav-item{font-size:10px}}
+
+/* Edit and delete controls for shared plans */
+.plan-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-top:12px}
+.plan-edit-btn,.plan-delete-btn{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:var(--surface);color:var(--deep);font:600 11px Manrope,sans-serif;cursor:pointer}
+.plan-delete-btn{color:#a65b55}
+.plan-actions .vote-btn{margin:0}
+@media(max-width:520px){.plan-actions{justify-content:flex-start}.plan-edit-btn,.plan-delete-btn{padding:8px 9px;font-size:10px}.plan-actions .vote-btn{padding:9px 10px;font-size:10px}}
