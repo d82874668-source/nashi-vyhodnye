@@ -1062,3 +1062,6 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 :root[data-theme="dark"] .dot.work{background:#b9accb}
 :root[data-theme="dark"] .dot.vacation{background:#c6a5ed}
 :root[data-theme="dark"] .dot.custom{background:#d4a17e}
+
+:root[data-theme="dark"] .day.vacationday{background:#514265;color:#f0e4ff;border-color:#826ba0}
+:root[data-theme="dark"] .day.customday{background:#59453a;color:#ffeadc;border-color:#96735d}
