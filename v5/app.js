@@ -175,7 +175,10 @@ async function syncSharedData(){
  if(!state.pair||!state.initData||sharedSyncBusy||document.hidden)return;
  sharedSyncBusy=true;
  try{
-  const [calendarResult]=await Promise.all([loadCalendar(),loadPlans()]);
+  const modal=$('#modal'),modalOpen=!!(modal&&!modal.hidden),plansFocused=!!$('#sharedPlans')?.contains(document.activeElement);
+  const jobs=[loadCalendar()];
+  if(!modalOpen&&!plansFocused)jobs.push(loadPlans());
+  await Promise.all(jobs);
   renderCalendar();renderNext();
  }catch(e){console.warn('Shared data sync failed',e)}
  finally{sharedSyncBusy=false}
