@@ -366,6 +366,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     }
   }
   if (m === "POST" && path === "/ai") {
+    try {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
     const cfg = await readAdminConfig(db); const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
     const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
@@ -481,6 +482,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     }
     await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules", ok: false, error: "Все ИИ-провайдеры недоступны" });
     return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
+  }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("AI planner failed before response:", e);
+      try { await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai_runtime", city: "", count: 0, source: "runtime", ok: false, error: message.slice(0, 500) }); } catch (logError) { console.error("AI planner error log failed:", logError); }
+      throw e;
+    }
   }
   if (m === "GET" && path === "/notes") {
     const rows: any[] = (await db.prepare("SELECT id,title,due_at,completed,created_by,created_at,sent_at FROM notes WHERE pair_id=? ORDER BY completed ASC,due_at ASC,id DESC").bind(pairOf(u)).all()).results;
