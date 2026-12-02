@@ -732,20 +732,37 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       if (distanceKm !== null && distanceKm <= 5) score += 2;
       else if (distanceKm !== null && distanceKm <= 10) score += 1;
       return { venue, score, index };
-    }).sort((a, b) => b.score - a.score || a.index - b.index).map(x => x.venue);
+    }).sort((a, b) => b.score - a.score || a.index - b.index);
     const fallbackDayParts = ["Утро", "День", "Вечер"];
     for (const day of scheduledRestDays) {
       const items: any[] = [];
-      for (const venue of fallbackRanked) {
-        if (items.length >= 3) break;
-        if (usedFallbackCategories.has(venue.category) || (fallbackExperienceCounts.get(experienceFamily(venue.category)) || 0) >= 2) continue;
+      let routeAnchor: any = validCoordinates({ lat: c.lat, lon: c.lon }) ? { lat: c.lat, lon: c.lon } : null;
+      const remaining = [...fallbackRanked];
+      while (items.length < 3) {
         const fallbackTime = fallbackDayParts[items.length];
-        if (outdoorCategories.has(venue.category) && !weatherEligibleDayParts.get(day)?.has(fallbackTime)) continue;
-        if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)) continue;
+        const eligible = remaining.filter(({ venue }) =>
+          !usedFallbackCategories.has(venue.category) &&
+          (fallbackExperienceCounts.get(experienceFamily(venue.category)) || 0) < 2 &&
+          (!outdoorCategories.has(venue.category) || weatherEligibleDayParts.get(day)?.has(fallbackTime)) &&
+          !["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)
+        );
+        if (!eligible.length) break;
+        // Keep the strongest preference/weather match, but penalize long hops from the previous stop.
+        eligible.sort((a, b) => {
+          const distanceA = routeAnchor ? haversineKm(routeAnchor, a.venue) : null;
+          const distanceB = routeAnchor ? haversineKm(routeAnchor, b.venue) : null;
+          const routeScoreA = a.score - (distanceA === null ? 0 : Math.min(8, distanceA * 0.35));
+          const routeScoreB = b.score - (distanceB === null ? 0 : Math.min(8, distanceB * 0.35));
+          return routeScoreB - routeScoreA || a.index - b.index;
+        });
+        const selected = eligible[0];
+        const venue = selected.venue;
+        remaining.splice(remaining.findIndex(x => x.index === selected.index), 1);
         usedFallbackCategories.add(venue.category);
         const family = experienceFamily(venue.category);
         fallbackExperienceCounts.set(family, (fallbackExperienceCounts.get(family) || 0) + 1);
-        items.push({ time: fallbackTime, place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
+        items.push({ time: fallbackTime, place: venue.name, category: venue.category, reason: "Вариант из найденных мест; маршрут подобран с учётом расстояния между точками. Перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
+        if (validCoordinates(venue)) routeAnchor = { lat: Number(venue.lat), lon: Number(venue.lon) };
       }
       if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: c.lat, lon: c.lon }));
     }
