@@ -709,3 +709,18 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .memory-highlight strong{overflow:hidden;text-overflow:ellipsis;font:700 14px Manrope,sans-serif;white-space:nowrap}
 .memory-highlight small{color:var(--muted);font-size:10px}
 .memory-favorite-score{flex:0 0 auto;color:var(--accent);font:700 20px Manrope,sans-serif}
+
+/* WishMap milestones in the shared memory timeline */
+.achievement-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+.completed-wishes{display:grid;gap:10px;margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.completed-wishes-head{display:flex;align-items:center;justify-content:space-between}
+.completed-wishes-head>div{display:grid;gap:4px}
+.completed-wishes-head strong{font:700 14px Manrope,sans-serif}
+.completed-wishes-head small{font-size:10px;color:var(--muted)}
+.completed-wish-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--line)}
+.completed-wish-item>div{display:grid;gap:4px;min-width:0}
+.completed-wish-item strong{font-size:12px;overflow-wrap:anywhere}
+.completed-wish-item small{font-size:10px;color:var(--muted);line-height:1.4}
+.completed-wish-item .quiet-btn{flex:0 0 auto;padding:6px 0;font-size:10px;white-space:nowrap}
+.completed-wish-linked{flex:0 0 auto;color:var(--accent);font-size:10px}
+@media(max-width:520px){.achievement-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.completed-wish-item{align-items:flex-start;flex-direction:column}.completed-wish-item .quiet-btn{padding:4px 0}}
