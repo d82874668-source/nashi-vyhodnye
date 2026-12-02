@@ -1,5 +1,5 @@
 import { extractGroupTask, isTaskIntent } from "./task-parser";
-import { extractCouplePreference, extractImplicitCoupleSignal } from "./couple-preferences";
+import { extractCouplePreference, extractImplicitCoupleSignal, normalizeImplicitSignalKey } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
@@ -1214,19 +1214,22 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   }
   await db.prepare("CREATE TABLE IF NOT EXISTS couple_preferences (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,value))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS couple_preference_signals (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER NOT NULL, author_name TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 1, first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_counted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,scope,value,created_by))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS couple_preference_signal_rollups (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL, signal_key TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER NOT NULL, author_name TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 1, first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_counted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,scope,signal_key,created_by))").run();
   const capturedPreference = extractCouplePreference(question);
   const implicitSignal = capturedPreference ? null : extractImplicitCoupleSignal(question);
   if (implicitSignal) {
-    const normalizedSignal = implicitSignal.value.replace(/\\s+/g," ").trim().toLocaleLowerCase("ru");
-    await db.prepare(`INSERT INTO couple_preference_signals(pair_id,kind,scope,value,created_by,author_name)
-      VALUES(?,?,?,?,?,?)
-      ON CONFLICT(pair_id,kind,scope,value,created_by) DO UPDATE SET
+    const signalValue = implicitSignal.value.replace(/\\s+/g," ").trim().toLocaleLowerCase("ru");
+    const signalKey = normalizeImplicitSignalKey(signalValue);
+    await db.prepare(`INSERT INTO couple_preference_signal_rollups(pair_id,kind,scope,signal_key,value,created_by,author_name)
+      VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(pair_id,kind,scope,signal_key,created_by) DO UPDATE SET
         hits=CASE WHEN datetime(last_counted_at)<=datetime('now','-6 hours') THEN hits+1 ELSE hits END,
+        value=excluded.value,
         last_seen=CURRENT_TIMESTAMP,
         last_counted_at=CASE WHEN datetime(last_counted_at)<=datetime('now','-6 hours') THEN CURRENT_TIMESTAMP ELSE last_counted_at END,
         author_name=excluded.author_name`)
-      .bind(pairId,implicitSignal.kind,implicitSignal.scope,normalizedSignal,tgId,String(userName||"Участник").trim().slice(0,60)).run();
-    await db.prepare("DELETE FROM couple_preference_signals WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preference_signals WHERE pair_id=? ORDER BY last_seen DESC,id DESC LIMIT 80)").bind(pairId,pairId).run();
+      .bind(pairId,implicitSignal.kind,implicitSignal.scope,signalKey,signalValue,tgId,String(userName||"Участник").trim().slice(0,60)).run();
+    await db.prepare("DELETE FROM couple_preference_signal_rollups WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preference_signal_rollups WHERE pair_id=? ORDER BY last_seen DESC,id DESC LIMIT 80)").bind(pairId,pairId).run();
   }
   if (capturedPreference) {
     if (capturedPreference.kind === "budget") await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND kind='budget'").bind(pairId).run();
@@ -1256,7 +1259,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     db.prepare("SELECT title,place,day,rating,comment FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 12").bind(pairId).all(),
     db.prepare("SELECT cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? ORDER BY cm.id DESC LIMIT 24").bind(String(chatId)).all(),
     db.prepare("SELECT kind,value,created_by,created_at FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 60").bind(pairId).all(),
-    db.prepare("SELECT kind,scope,value,created_by,author_name,hits,first_seen,last_seen FROM couple_preference_signals WHERE pair_id=? ORDER BY last_seen DESC,id DESC LIMIT 40").bind(pairId).all(),
+    db.prepare("SELECT kind,scope,signal_key,value,created_by,author_name,hits,first_seen,last_seen FROM couple_preference_signal_rollups WHERE pair_id=? ORDER BY last_seen DESC,id DESC LIMIT 40").bind(pairId).all(),
     db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
     db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost,created_at FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
   ]);
@@ -1418,7 +1421,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
     "Учитывай shared_wishes_and_goals как часть общей памяти: если спрашивают, куда пара хотела сходить, что планировала, о чём мечтает или что уже начала делать, ищи совпадения в желаниях, целях и записях карты желаний. Учитывай статус выполнения и прогресс; не выдавай завершённые желания за будущие планы.",
     "Если просят придумать сюрприз, подарок или особенный вечер, сначала учитывай ближайшие important_dates, предпочтения, бюджет, недавние shared_memories и незавершённые желания. Предлагай 2–4 разных по формату идеи, объясняй, почему они подходят, и не повторяй уже завершённые сюрпризы. Не придумывай конкретные товары, цены, заведения или наличие услуг; если не хватает бюджета, даты или интересов — обозначь допущение и задай один короткий уточняющий вопрос только при необходимости.",
-    "Учитывай inferred_preference_signals как осторожные наблюдения из обычной переписки. Сигнал с hits=1 — только разовое впечатление, не делай из него устойчивое правило и не сообщай, что что-то запомнила. Считай предпочтение устойчивым, если один и тот же автор подтвердил его минимум дважды с интервалом не менее 6 часов (hits>=2), либо оба партнёра независимо высказали совпадающее предпочтение. scope=individual означает личное предпочтение автора (author_name/created_by), scope=shared — автор описал опыт как общий, но не считай это подтверждением второго партнёра без его собственных слов. Если сигналы противоречат друг другу, обозначь различие и предложи компромисс. Не превращай единичное «понравилось сегодня» в постоянную характеристику; используй только сигналы, связанные с досугом и совместными выходами. Не записывай автоматически сигналы в couple_preferences и не подтверждай их пользователю как сохранённую настройку. Учитывай их как вспомогательный контекст, а явные фразы и просьбы «запомни» имеют приоритет.",
+    "Учитывай inferred_preference_signals как осторожные наблюдения из обычной переписки. Сигнал с hits=1 — только разовое впечатление, не делай из него устойчивое правило и не сообщай, что что-то запомнила. Считай предпочтение устойчивым, если один и тот же автор подтвердил его минимум дважды с интервалом не менее 6 часов (hits>=2), либо оба партнёра независимо высказали совпадающее предпочтение (одинаковые kind и signal_key при разных created_by; окончания слов могут различаться). scope=individual означает личное предпочтение автора (author_name/created_by), scope=shared — автор описал опыт как общий, но не считай это подтверждением второго партнёра без его собственных слов. Если сигналы противоречат друг другу, обозначь различие и предложи компромисс. Не превращай единичное «понравилось сегодня» в постоянную характеристику; используй только сигналы, связанные с досугом и совместными выходами. Не записывай автоматически сигналы в couple_preferences и не подтверждай их пользователю как сохранённую настройку. Учитывай их как вспомогательный контекст, а явные фразы и просьбы «запомни» имеют приоритет.",
     "Учитывай couple_preferences как долговременную память пары: что нравится, что не нравится, уже посещённые места, запреты на рекомендации, бюджет и сохранённые договорённости. При подборе сначала применяй актуальный бюджет, исключай avoid и dislike, не предлагай повторно visited без просьбы вернуться, а like используй для приоритета подходящих идей. Значения decision — это записанные словами договорённости, а не подтверждённые календарные события: сверяй их с plans и calendar_next_14_days, не выдавай за созданный план и не создавай/меняй события автоматически. Учитывай, кто сообщил факт (created_by), но не приписывай мнение одного участника обоим; предпочтения одного партнёра формулируй как его предпочтение, пока второй не подтвердит. Если новые слова явно обновляют старый бюджет или договорённость, используй более свежую запись. Не додумывай предпочтения и не считай старый бюджет действующим, если он явно привязан к прошедшему событию.",
     "Учитывай place_reviews как общую историю оценок конкретных мест по шкале 1–10. Не рекомендуй места с оценкой 1–6, если пара явно не попросила их рассмотреть; при оценках 7–8 предлагай с оговоркой и учитывай комментарий; места с оценкой 9–10 можно выделять как понравившиеся. Не приписывай отзыв одному партнёру — это общая оценка пары.",
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
