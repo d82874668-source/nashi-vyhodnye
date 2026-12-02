@@ -287,6 +287,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (u.pair_id) { pair = await db.prepare("SELECT * FROM pairs WHERE id=?").bind(u.pair_id).first(); pair.members = (await db.prepare("SELECT tg_id,name FROM users WHERE pair_id=?").bind(u.pair_id).all()).results; }
     return json({ user: u, pair, bot: env.BOT_USERNAME });
   }
+  if (m === "PUT" && path === "/relationship-start-date") {
+    const startDate = body.start_date === null || body.start_date === "" ? null : String(body.start_date);
+    if (startDate !== null && !isDay(startDate)) throw new HttpErr(400, "Укажите корректную дату начала отношений");
+    await db.prepare("UPDATE pairs SET relationship_start_date=? WHERE id=?").bind(startDate, pairOf(u)).run();
+    return json({ ok: true, relationship_start_date: startDate });
+  }
   if ((m === "POST" || m === "PUT") && path === "/pair") {
     if (!isDay(body.start_date)) throw new HttpErr(400, "Некорректная дата");
     const city = str(body.city, 80), lat = num(body.lat), lon = num(body.lon);
