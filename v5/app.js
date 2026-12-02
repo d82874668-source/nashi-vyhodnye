@@ -166,7 +166,7 @@ function renderCalendar(){
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
 $('#calendarDays').addEventListener('keydown',async e=>{const dayButton=e.target.closest('[data-calendar-day]');if(!dayButton)return;const key=e.key;if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(key))return;e.preventDefault();const current=parse(dayButton.dataset.calendarDay),next=new Date(current);if(key==='ArrowLeft')next.setDate(next.getDate()-1);else if(key==='ArrowRight')next.setDate(next.getDate()+1);else if(key==='ArrowUp')next.setDate(next.getDate()-7);else if(key==='ArrowDown')next.setDate(next.getDate()+7);else if(key==='Home')next.setDate(next.getDate()-((next.getDay()+6)%7));else if(key==='End')next.setDate(next.getDate()+(6-(next.getDay()+6)%7));else{const wanted=next.getDate();next.setDate(1);next.setMonth(next.getMonth()+(key==='PageUp'?-1:1));next.setDate(Math.min(wanted,new Date(next.getFullYear(),next.getMonth()+1,0).getDate()))}const monthChanged=state.month.getFullYear()!==next.getFullYear()||state.month.getMonth()!==next.getMonth();state.selected=next;state.month=new Date(next.getFullYear(),next.getMonth(),1);if(monthChanged){try{await loadCalendar()}catch(err){toast(err.message)}}renderCalendar();$('#calendarDays [data-calendar-day="'+iso(next)+'"]')?.focus()});
 $('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
-async function selectCalendarDate(date,{scroll=false}={}){const monthChanged=state.month.getFullYear()!==date.getFullYear()||state.month.getMonth()!==date.getMonth();state.selected=new Date(date.getFullYear(),date.getMonth(),date.getDate());state.month=new Date(date.getFullYear(),date.getMonth(),1);if(monthChanged){try{await loadCalendar()}catch(err){toast(err.message)}}renderCalendar();if(scroll)$('#calendar')?.scrollIntoView({behavior:'smooth',block:'start'})}
+async function selectCalendarDate(date,{scroll=false}={}){const monthChanged=state.month.getFullYear()!==date.getFullYear()||state.month.getMonth()!==date.getMonth();state.selected=new Date(date.getFullYear(),date.getMonth(),date.getDate());state.month=new Date(date.getFullYear(),date.getMonth(),1);if(monthChanged){try{await loadCalendar()}catch(err){toast(err.message)}}renderCalendar();if(scroll)$('#calendar-panel')?.scrollIntoView({behavior:'smooth',block:'start'})}
 $('#multiMonth').addEventListener('click',async e=>{const b=e.target.closest('[data-overview-day]');if(!b)return;await selectCalendarDate(parse(b.dataset.overviewDay))});
 $('#freeWindows').addEventListener('click',async e=>{
  const plan=e.target.closest('[data-free-plan]');
@@ -258,7 +258,7 @@ function openNoteForm(note=null){
 $('#addNote').onclick=()=>openNoteForm();
 
 let plansRequestId=0;
-async function loadPlans(){const requestId=++plansRequestId,result=await api('/plans');if(requestId!==plansRequestId)return state.plans;state.plans=result;renderAchievements();renderVisited();let sec=$('#sharedPlans');if(!sec){sec=document.createElement('section');sec.id='sharedPlans';sec.className='section shared-plans';$('#planner').after(sec)}const members=state.pair?.members||[];const mate=members.find(x=>String(x.tg_id)!==String(state.me?.tg_id));const mineName=state.me?.name||'Вы';const mateName=mate?.name||'Вторая половинка';sec.innerHTML='<div class="section-head"><div><span class="eyebrow">ВАШИ ДОГОВОРЁННОСТИ</span><h2>Планы на двоих</h2><p>Каждый отмечает понравившиеся варианты. Когда выбрали оба — план подтверждён.</p></div></div><button class="outline-btn" id="addPlan">+ Новый план</button><div class="plan-list">'+(state.plans.length?state.plans.map(p=>{const votes=p.votes||[],mine=votes.some(x=>String(x)===String(state.me.tg_id)),mateVoted=mate&&votes.some(x=>String(x)===String(mate.tg_id)),confirmed=votes.length>=2;return '<article class="shared-plan"><div class="shared-plan-copy"><span class="eyebrow">'+esc(parse(p.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))+'</span><strong>'+esc(p.title)+'</strong><small>'+esc(p.note||'Без дополнительных деталей')+'</small><div class="plan-voters"><span class="'+(mine?'voted':'')+'">'+(mine?'✓ ':'○ ')+esc(mineName)+'</span><span class="'+(mateVoted?'voted':'')+'">'+(mateVoted?'✓ ':'○ ')+esc(mateName)+'</span></div><small class="plan-status '+(confirmed?'confirmed':'')+'">'+(confirmed?'Выбрали оба — план подтверждён':votes.length?'Ждёт решения второго':'Пока никто не выбрал')+'</small></div><div class="plan-actions"><button type="button" class="plan-edit-btn" data-plan-edit="'+p.id+'">Редактировать</button><button type="button" class="plan-delete-btn" data-plan-delete="'+p.id+'">Удалить</button><button class="vote-btn '+(mine?'is-voted':'')+'" data-vote="'+p.id+'">'+(mine?'Отменить выбор':'Выбрать план')+'</button></div></article>'}).join(''):'<div class="empty-state">Пока нет общих планов. Добавьте первую идею — она появится у вас обоих.</div>')+'</div>';$('#addPlan').onclick=()=>openPlanForm();sec.querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>{const p=state.plans.find(x=>String(x.id)===String(b.dataset.planEdit));if(p)openPlanForm(p.title,p.day,p.note||'',p.id)});sec.querySelectorAll('[data-plan-delete]').forEach(b=>b.onclick=async()=>{const p=state.plans.find(x=>String(x.id)===String(b.dataset.planDelete));if(!p||!confirm('Удалить план «'+p.title+'» у вас обоих?'))return;setBusy(b,true);try{await api('/plans/'+p.id,{method:'DELETE'});await loadPlans();toast('План удалён у вас обоих')}catch(e){toast(e.message)}finally{setBusy(b,false)}});sec.querySelectorAll('[data-vote]').forEach(b=>b.onclick=async()=>{setBusy(b,true);try{const result=await api('/plans/'+b.dataset.vote+'/vote',{method:'POST'});await loadPlans();toast(result.selected?(result.votes>=2?'Вы оба выбрали этот план':'Ваш выбор сохранён'):'Вы отменили свой выбор')}catch(e){toast(e.message)}finally{setBusy(b,false)}});if($('#calendarDays'))renderCalendar();}
+async function loadPlans(){const requestId=++plansRequestId,result=await api('/plans');if(requestId!==plansRequestId)return state.plans;state.plans=result;renderAchievements();renderVisited();let sec=$('#sharedPlans');if(!sec){sec=document.createElement('section');sec.id='sharedPlans';sec.className='section shared-plans';$('#planner').after(sec)}const members=state.pair?.members||[];const mate=members.find(x=>String(x.tg_id)!==String(state.me?.tg_id));const mineName=state.me?.name||'Вы';const mateName=mate?.name||'Вторая половинка';sec.innerHTML='<div class="section-head"><div><span class="eyebrow">ВАШИ ДОГОВОРЁННОСТИ</span><h2>Планы на двоих</h2><p>Каждый отмечает понравившиеся варианты. Когда выбрали оба — план подтверждён.</p></div></div><button class="outline-btn" id="addPlan">+ Новый план</button><div class="plan-list">'+(state.plans.length?state.plans.map(p=>{const votes=p.votes||[],mine=votes.some(x=>String(x)===String(state.me.tg_id)),mateVoted=mate&&votes.some(x=>String(x)===String(mate.tg_id)),confirmed=votes.length>=2;return '<article class="shared-plan"><div class="shared-plan-copy"><span class="eyebrow">'+esc(parse(p.day).toLocaleDateString('ru-RU',{day:'numeric',month:'long'}))+'</span><strong>'+esc(p.title)+'</strong><small>'+esc(p.note||'Без дополнительных деталей')+'</small><div class="plan-voters"><span class="'+(mine?'voted':'')+'">'+(mine?'✓ ':'○ ')+esc(mineName)+'</span><span class="'+(mateVoted?'voted':'')+'">'+(mateVoted?'✓ ':'○ ')+esc(mateName)+'</span></div><small class="plan-status '+(confirmed?'confirmed':'')+'">'+(confirmed?'Выбрали оба — план подтверждён':votes.length?'Ждёт решения второго':'Пока никто не выбрал')+'</small></div><div class="plan-actions"><button type="button" class="plan-edit-btn" data-plan-edit="'+p.id+'">Редактировать</button><button type="button" class="plan-delete-btn" data-plan-delete="'+p.id+'">Удалить</button><button class="vote-btn '+(mine?'is-voted':'')+'" data-vote="'+p.id+'">'+(mine?'Отменить выбор':'Выбрать план')+'</button></div></article>'}).join(''):'<div class="empty-state">Пока нет общих планов. Добавьте первую идею — она появится у вас обоих.</div>')+'</div>';$('#addPlan').onclick=()=>openPlanForm();sec.querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>{const p=state.plans.find(x=>String(x.id)===String(b.dataset.planEdit));if(p)openPlanForm(p.title,p.day,p.note||'',p.id)});sec.querySelectorAll('[data-plan-delete]').forEach(b=>b.onclick=async()=>{const p=state.plans.find(x=>String(x.id)===String(b.dataset.planDelete));if(!p||!confirm('Удалить план «'+p.title+'» у вас обоих?'))return;setBusy(b,true);try{await api('/plans/'+p.id,{method:'DELETE'});await loadPlans();toast('План удалён у вас обоих')}catch(e){toast(e.message)}finally{setBusy(b,false)}});sec.querySelectorAll('[data-vote]').forEach(b=>b.onclick=async()=>{setBusy(b,true);try{const result=await api('/plans/'+b.dataset.vote+'/vote',{method:'POST'});await loadPlans();toast(result.selected?(result.votes>=2?'Вы оба выбрали этот план':'Ваш выбор сохранён'):'Вы отменили свой выбор')}catch(e){toast(e.message)}finally{setBusy(b,false)}});if($('#calendarDays'))renderCalendar();attachSectionCollapse(sec);}
 
 const ADMIN_PLACE_CATS=['restaurant','cafe','park','cinema','bowling','billiards','karaoke','karting','pc_club','spa','spa_center','sauna','bathhouse','massage','ice_rink','paintball','mini_golf','water_park','tennis','table_tennis','pottery','arcade','quad_bikes','zoo','aquarium','ski_slope','ski_resort','horse_riding','climbing','ropes_course','trampoline_park','escape_room','laser_tag','adventure_park','theme_park','museum','indoor_playground','bar','pub','nightclub','wine_bar','hookah_lounge','brewery'];
 const ADMIN_PLACE_LABELS={restaurant:'Ресторан',cafe:'Кафе',park:'Парк',cinema:'Кинотеатр',bowling:'Боулинг',billiards:'Бильярд',karaoke:'Караоке',karting:'Картинг',pc_club:'Компьютерный клуб',spa:'Спа',spa_center:'СПА-центр',sauna:'Сауна',bathhouse:'Баня / хамам',massage:'Массаж',ice_rink:'Каток',paintball:'Пейнтбол',mini_golf:'Мини-гольф',water_park:'Аквапарк',tennis:'Теннис',table_tennis:'Настольный теннис',pottery:'Гончарная мастерская',arcade:'Игровой зал',quad_bikes:'Квадроциклы',zoo:'Зоопарк',aquarium:'Океанариум',ski_slope:'Горнолыжный склон',ski_resort:'Горнолыжный курорт',horse_riding:'Конная прогулка',climbing:'Скалодром',ropes_course:'Верёвочный парк',trampoline_park:'Батутный центр',escape_room:'Квест',laser_tag:'Лазертаг',adventure_park:'Парк приключений',theme_park:'Парк развлечений',museum:'Музей',indoor_playground:'Детская площадка',bar:'Бар',pub:'Паб',nightclub:'Ночной клуб',wine_bar:'Винный бар',hookah_lounge:'Кальянная',brewery:'Пивоварня'};
@@ -644,85 +644,62 @@ document.addEventListener('click',async e=>{
 });
 
 
+function attachSectionCollapse(element){
+ if(!element||element.dataset.collapseReady==='1')return;
+ const isPlanner=element.classList.contains('planner-section');
+ const heading=element.querySelector(isPlanner?':scope > .planner-top':':scope > .section-head');
+ if(!heading)return;
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='section-collapse-toggle';
+ button.innerHTML='<span>Свернуть</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
+ button.setAttribute('aria-label','Свернуть раздел');
+ button.setAttribute('aria-expanded','true');
+ heading.append(button);
+ element.dataset.collapseReady='1';
+ const key='nashi-section-v3-'+(element.id||element.className);
+ const writeState=value=>{try{localStorage.setItem(key,value)}catch{}};
+ const setOpen=(open,persist=true)=>{
+  element.classList.toggle('is-collapsed',!open);
+  button.setAttribute('aria-expanded',String(open));
+  button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
+  button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+  if(persist)writeState(open?'open':'closed');
+ };
+ let saved=null;try{saved=localStorage.getItem(key)}catch{}
+ setOpen(saved!=='closed',false);
+ button.addEventListener('click',()=>setOpen(element.classList.contains('is-collapsed')));
+}
 function initCompactSections(){
  const root=document.querySelector('main');if(!root)return;
  const sections=[...root.querySelectorAll(':scope > section.section, :scope > section.planner-section')];
- const controls=[];
- const stateKey=id=>'nashi-section-v2-'+id;
- const readState=key=>{try{return localStorage.getItem(key)}catch{return null}};
- const writeState=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
- const makeToggle=(className,label)=>{
-  const button=document.createElement('button');button.type='button';button.className=className;
-  button.innerHTML='<span>'+label+'</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
-  return button;
- };
- const updateGlobal=()=>{
-  const allOpen=controls.length>0&&controls.every(x=>!x.element.classList.contains('is-collapsed'));
-  globalButton.querySelector('span').textContent=allOpen?'Свернуть все разделы':'Развернуть все разделы';
-  globalButton.setAttribute('aria-expanded',String(allOpen));
- };
- const setSection=(item,open,persist=true)=>{
-  item.element.classList.toggle('is-collapsed',!open);
-  item.button.setAttribute('aria-expanded',String(open));
-  item.button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
-  item.button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
-  if(persist)writeState(stateKey(item.element.id),open?'open':'closed');
-  updateGlobal();
- };
- sections.forEach(element=>{
-  const isPlanner=element.classList.contains('planner-section');
-  const heading=element.querySelector(isPlanner?':scope > .planner-top':':scope > .section-head');
-  if(!heading)return;
-  const button=makeToggle('section-collapse-toggle','Свернуть');
-  button.setAttribute('aria-label','Свернуть раздел');
-  // Keep the weather refresh control anchored at the far right of its header.
-  if(element.id==='weather-section')heading.firstElementChild?.append(button);
-  else heading.append(button);
-  const item={element,button};
-  controls.push(item);
-  button.addEventListener('click',()=>setSection(item,element.classList.contains('is-collapsed')));
-  // Start expanded after this layout update; only an explicit v2 choice may collapse it.
-  const saved=readState(stateKey(element.id));
-  setSection(item,saved!=='closed',false);
- });
- const globalBar=document.createElement('div');globalBar.className='compact-controls';
- const globalButton=makeToggle('compact-global-toggle','Свернуть все разделы');
- globalButton.setAttribute('aria-expanded','true');
- globalBar.append(globalButton);
- root.insertBefore(globalBar,sections[0]||null);
- globalButton.addEventListener('click',()=>{
-  const open=controls.some(x=>x.element.classList.contains('is-collapsed'));
-  controls.forEach(item=>setSection(item,open));
- });
- // Shared-space subsections also start expanded; users can collapse them manually.
+ sections.forEach(attachSectionCollapse);
+ // Subsections inside the shared-space area have their own independent controls.
  ['pollsPanel','tripChecklistPanel'].forEach(id=>{
   const panel=document.getElementById(id),heading=panel?.querySelector('.couple-feature-head');
-  if(!panel||!heading)return;
-  const button=makeToggle('feature-collapse-toggle','Свернуть');
-  button.setAttribute('aria-label','Свернуть подраздел');
-  heading.append(button);
-  const key='nashi-feature-v2-'+id;
-  const setOpen=open=>{
+  if(!panel||!heading||panel.dataset.collapseReady==='1')return;
+  const button=document.createElement('button');button.type='button';button.className='feature-collapse-toggle';
+  button.innerHTML='<span>Свернуть</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
+  heading.append(button);panel.dataset.collapseReady='1';
+  const key='nashi-feature-v3-'+id;
+  const setOpen=(open,persist=true)=>{
    panel.classList.toggle('feature-collapsed',!open);
    button.setAttribute('aria-expanded',String(open));
-   button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
    button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' подраздел');
-   writeState(key,open?'open':'closed');
+   button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+   if(persist){try{localStorage.setItem(key,open?'open':'closed')}catch{}}
   };
   let saved=null;try{saved=localStorage.getItem(key)}catch{}
-  setOpen(saved!=='closed');
+  setOpen(saved!=='closed',false);
   button.addEventListener('click',()=>setOpen(panel.classList.contains('feature-collapsed')));
  });
- // Important dates are visible by default; remember only an explicit user collapse.
  const details=document.querySelector('.important-dates-panel');
  if(details){
-  let saved=null;try{saved=localStorage.getItem('nashi-important-dates-v2')}catch{}
+  let saved=null;try{saved=localStorage.getItem('nashi-important-dates-v3')}catch{}
   details.open=saved!=='closed';
-  details.addEventListener('toggle',()=>{try{localStorage.setItem('nashi-important-dates-v2',details.open?'open':'closed')}catch{}});
+  details.addEventListener('toggle',()=>{try{localStorage.setItem('nashi-important-dates-v3',details.open?'open':'closed')}catch{}});
  }
- updateGlobal();
 }
-
 async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;renderRelationshipStory();try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair;renderRelationshipStory()}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadWishmap(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 function presenceAgo(ts){if(!ts)return'Ещё не заходил(а)';const diff=Math.max(0,Date.now()-Number(ts));if(diff<60000)return'Только что';if(diff<3600000)return Math.floor(diff/60000)+' мин. назад';const d=new Date(Number(ts));if(new Date().toDateString()===d.toDateString())return'Сегодня в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
 function renderPresence(){const list=state.presence||[];const mine=String(state.me?.tg_id||'');const mate=list.find(x=>String(x.tg_id)!==mine);const me=list.find(x=>String(x.tg_id)===mine);const person=(x,label)=>'<article class="presence-person"><span class="presence-avatar">'+esc((x?.name||label||'?').slice(0,1).toUpperCase())+'</span><div class="presence-copy"><strong>'+esc(x?.name||label)+'</strong><small class="'+(x?.online?'online':'offline')+'">'+(x?.online?'Сейчас в сети':x?.last_seen?'Был(а) в сети '+esc(presenceAgo(x.last_seen)):'Ещё не заходил(а)')+'</small></div><i class="presence-dot '+(x?.online?'online':'offline')+'"></i></article>';
