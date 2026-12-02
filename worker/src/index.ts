@@ -1800,6 +1800,7 @@ async function morningGroupDigest(env: Env) {
   const weekdayNames=["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
   const dateObj=new Date(day+"T12:00:00+04:00");
   const weekday=weekdayNames[dateObj.getDay()];
+  const tomorrow=new Date(dateObj.getTime()+86400000).toISOString().slice(0,10);
   const dateLabel=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",day:"numeric",month:"long",year:"numeric"}).format(dateObj);
   for(const chat of chats){
     const chatId=String(chat.chat_id), pairId=Number(chat.pair_id), lease= Math.floor(Date.now()/1000)+180;
@@ -1826,8 +1827,9 @@ async function morningGroupDigest(env: Env) {
         const r=await fetch("https://date.nager.at/api/v3/PublicHolidays/"+year+"/AZ",{headers:{Accept:"application/json"},signal:AbortSignal.timeout(6500)});
         if(r.ok){
           const rows:any[]=await r.json() as any[];
-          const todayRows=rows.filter(x=>x.date===day);
-          if(todayRows.length) sections.push("🇦🇿 ПРАЗДНИКИ В АЗЕРБАЙДЖАНЕ\n"+todayRows.map(x=>"• "+String(x.localName||x.name)).join("\n"));
+          const todayRows=rows.filter(x=>x.date===day), tomorrowRows=rows.filter(x=>x.date===tomorrow);
+          if(todayRows.length) sections.push("🇦🇿 ПРАЗДНИКИ В АЗЕРБАЙДЖАНЕ — СЕГОДНЯ\n"+todayRows.map(x=>"• "+String(x.localName||x.name)).join("\n"));
+          if(tomorrowRows.length) sections.push("🇦🇿 ПРАЗДНИКИ В АЗЕРБАЙДЖАНЕ — ЗАВТРА\n"+tomorrowRows.map(x=>"• "+String(x.localName||x.name)).join("\n"));
         }
       }catch(error){console.warn("Azerbaijan holiday feed unavailable",error);}
       const globalDays:Record<string,string> = {
@@ -1847,15 +1849,15 @@ async function morningGroupDigest(env: Env) {
         "12-25":"🎄 Рождество Христово (отмечается многими христианскими общинами)",
         "12-31":"✨ Канун Нового года"
       };
-      const globalHoliday=globalDays[day.slice(5)];
-      if(globalHoliday) sections.push("🌍 МЕЖДУНАРОДНЫЕ ДАТЫ\n"+globalHoliday);
+      const globalHoliday=globalDays[day.slice(5)], globalTomorrow=globalDays[tomorrow.slice(5)];
+      if(globalHoliday) sections.push("🌍 МЕЖДУНАРОДНЫЕ ДАТЫ — СЕГОДНЯ\n"+globalHoliday);
+      if(globalTomorrow) sections.push("🌍 МЕЖДУНАРОДНЫЕ ДАТЫ — ЗАВТРА\n"+globalTomorrow);
       const events:any[]=(await env.DB.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date").bind(pairId).all()).results;
       const own:string[]=[];
       for(const event of events){
         const original=String(event.event_date||"");
         const occurs=Number(event.repeat_yearly)===1 ? original.slice(5)===day.slice(5) : original===day;
         if(occurs) own.push("🎉 Сегодня: "+String(event.title));
-        const tomorrow=new Date(dateObj.getTime()+86400000).toISOString().slice(0,10);
         const tomorrowOccurs=Number(event.repeat_yearly)===1 ? original.slice(5)===tomorrow.slice(5) : original===tomorrow;
         if(tomorrowOccurs) own.push("⏰ Завтра: "+String(event.title));
       }
