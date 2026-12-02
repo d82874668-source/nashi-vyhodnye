@@ -81,17 +81,34 @@ function Plans() {
 }
 
 function Profile({ me, reload }: { me: any; reload: () => void }) {
-  const [link, setLink] = useState(""); const [mem, setMem] = useState<any[]>([]); const [f, setF] = useState({ title:"", day:localISO(), rating:5, comment:"" }); const [err, setErr, E] = useErr();
-  const load = () => api("/memories").then(setMem).catch(x=>setErr(x.message)); useEffect(() => { load(); }, []);
+  const [link, setLink] = useState("");
+  const [mem, setMem] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>([]);
+  const [f, setF] = useState({ title:"", day:localISO(), rating:5, comment:"" });
+  const [review, setReview] = useState({ name:"", city:me.pair.city || "", address:"", rating:5, comment:"" });
+  const [err, setErr, E] = useErr();
+  const load = () => Promise.all([api("/memories"),api("/place-reviews")]).then(([m,r])=>{setMem(m);setReviews(r);}).catch(x=>setErr(x.message));
+  useEffect(() => { load(); }, []);
+  const saveReview = () => api("/place-reviews","POST",review).then(()=>{setReview({...review,name:"",address:"",comment:""});load();}).catch(x=>setErr(x.message));
   return <div className="space-y-3 p-4"><h1 className="font-display text-3xl font-medium">Профиль</h1>{E}
     <div className={card}><p>{me.user.name}, в паре: {me.pair.members.length}/2</p>
       <button className={btn + " mt-2"} onClick={()=>api("/invite").then(r=>setLink(r.link)).catch(x=>setErr(x.message))}>Пригласить партнёра</button>{link && <p className="mt-2 break-all text-sm">{link}</p>}
       <div className="mt-3 flex gap-3 text-sm"><button className="text-sage" onClick={()=>api("/notify/1","PUT").then(()=>alert("Уведомления включены"))}>Включить уведомления</button><button className="text-terra" onClick={()=>api("/notify/0","PUT").then(()=>alert("Уведомления выключены"))}>Выключить</button></div></div>
+    <div className={card + " space-y-2"}><div><h2 className="font-medium">Оценки мест</h2><p className="text-xs text-graphite/60">Общая шкала вашей пары от 1 до 10. Катюша будет учитывать отзывы в рекомендациях.</p></div>
+      <input className="w-full rounded-xl border border-beige bg-white/80 p-3" placeholder="Название места, например Высоцкий" value={review.name} onChange={e=>setReview({...review,name:e.target.value})}/>
+      <input className="w-full rounded-xl border border-beige bg-white/80 p-3" placeholder="Город" value={review.city} onChange={e=>setReview({...review,city:e.target.value})}/>
+      <input className="w-full rounded-xl border border-beige bg-white/80 p-3" placeholder="Адрес (необязательно)" value={review.address} onChange={e=>setReview({...review,address:e.target.value})}/>
+      <div className="flex items-center gap-3"><label className="text-sm">Ваша оценка</label><select className="rounded-xl border border-beige bg-white/80 p-3" value={review.rating} onChange={e=>setReview({...review,rating:+e.target.value})}>{Array.from({length:10},(_,i)=>10-i).map(n=><option key={n} value={n}>{n}/10</option>)}</select></div>
+      <textarea className="w-full rounded-xl border border-beige bg-white/80 p-3" rows={3} placeholder="Что понравилось или не понравилось: интерьер, меню, сервис…" value={review.comment} onChange={e=>setReview({...review,comment:e.target.value})}/>
+      <button className={btn} disabled={!review.name.trim()} onClick={saveReview}>Сохранить оценку</button>
+      {reviews.length===0 && <p className="text-sm text-graphite/60">Пока нет оценённых мест. Их также можно добавлять сообщением Катюше в Telegram.</p>}
+      <div className="space-y-2">{reviews.map(r=><div key={r.id} className="rounded-2xl bg-beige/50 p-3"><div className="flex items-start justify-between gap-2"><div><b>{r.name}</b><p className="text-xs text-graphite/60">{[r.city,r.address].filter(Boolean).join(" · ")}</p></div><span className={`rounded-full px-3 py-1 text-sm font-semibold ${r.rating<=6?"bg-terra/15 text-terra":r.rating>=9?"bg-sage/15 text-sage":"bg-beige text-graphite"}`}>{r.rating}/10</span></div>{r.comment && <p className="mt-2 whitespace-pre-wrap text-sm">{r.comment}</p>}<button className="mt-2 text-xs text-terra" onClick={()=>api("/place-reviews/"+r.id,"DELETE").then(load).catch(x=>setErr(x.message))}>Удалить оценку</button></div>)}</div>
+    </div>
     <div className={card + " space-y-2"}><h2 className="font-medium">Наши воспоминания</h2>
       <input className="w-full rounded-xl border border-beige bg-white/80 p-3" placeholder="Где были" value={f.title} onChange={e=>setF({...f,title:e.target.value})}/>
       <div className="flex gap-2"><input type="date" className="rounded-xl border border-beige bg-white/80 p-3" value={f.day} onChange={e=>setF({...f,day:e.target.value})}/><select className="rounded-xl border border-beige bg-white/80 p-3" value={f.rating} onChange={e=>setF({...f,rating:+e.target.value})}>{[5,4,3,2,1].map(n=><option key={n}>{n}</option>)}</select></div>
       <input className="w-full rounded-xl border border-beige bg-white/80 p-3" placeholder="Комментарий" value={f.comment} onChange={e=>setF({...f,comment:e.target.value})}/>
-      <button className={btn} disabled={!f.title} onClick={()=>api("/memories","POST",f).then(()=>{setF({...f,title:"",comment:""});load();}).catch(x=>setErr(x.message))}>Сохранить</button>
+      <button className={btn} disabled={!f.title} onClick={()=>api("/memories","POST",f).then(()=>{setF({...f,title:"",comment:""});load();}).catch(x=>setErr(x.message))}>Сохранить воспоминание</button>
       {mem.map(m=><p key={m.id} className="text-sm">{m.day} · {m.title} · {m.rating}/5 {m.comment}</p>)}</div></div>;
 }
 
