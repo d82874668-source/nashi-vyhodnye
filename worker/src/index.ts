@@ -847,8 +847,23 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all(),
     db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
     db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
-    db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
+    db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost,created_at FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
   ]);
+  const wishContext = (sharedWishes.results as any[]).map((row:any) => {
+    let item:any = {};
+    try { item = JSON.parse(String(row.description || "{}")); } catch { item = {}; }
+    return {
+      type: row.kind,
+      title: row.title || item.title || item.text || "Без названия",
+      details: item.note || item.description || "",
+      category: item.cat || item.category || row.category || "",
+      target_date: item.due || item.targetDate || row.target_date || null,
+      progress_percent: Math.max(0,Math.min(100,Number(item.prog ?? item.progress ?? row.progress ?? 0))),
+      completed: Boolean(item.done || item.completed || Number(row.completed)===1),
+      comments: Array.isArray(item.comments) ? item.comments.slice(-5).map((c:any)=>({author:String(c.a||""),text:String(c.t||"")})) : [],
+      created_at: row.created_at || null
+    };
+  });
   const history = (recent.results as any[]).reverse().map(x=>({role:x.role==="assistant"?"assistant":"user",content:String(x.content).slice(0,1200)}));
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
   const calendar = await status(env,pairId,pair.start_date||"2026-11-28",Array.from({length:14},(_,i)=>Math.floor(todayUtc/86400000)+i));
@@ -918,7 +933,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     important_dates: dates.results, shared_memories: memories.results,
     couple_preferences: preferences.results,
     place_reviews: placeReviews.results,
-    shared_wishes_and_goals: sharedWishes.results
+    shared_wishes_and_goals: wishContext
   };
   const cfg = await readAdminConfig(db);
   const system = [
