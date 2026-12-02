@@ -153,3 +153,9 @@ test("does not turn an unrelated passing opinion into an outing preference", () 
 test("does not infer a preference from an ambiguous short reply", () => {
   assert.equal(extractImplicitCoupleSignal("Мне понравилось"), null);
 });
+
+test("detects casual positive feedback after an outing", () => {
+  assert.deepEqual(extractImplicitCoupleSignal("Мы кайфанули от моря"), {
+    kind: "like", scope: "shared", value: "моря"
+  });
+});
