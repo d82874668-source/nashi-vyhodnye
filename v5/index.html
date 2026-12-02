@@ -91,14 +91,14 @@
     <label>Бюджет на двоих<select id="budget"><option value="any">Без ограничений</option><option value="low">До 30 AZN</option><option value="mid">30–80 AZN</option><option value="high">От 80 AZN</option></select></label>
     <label>Настроение<select id="mood"><option value="any">Удиви нас</option><option value="active">Хочется движения</option><option value="calm">Спокойный вечер</option><option value="romantic">Романтика</option></select></label>
   </div>
-  <div class="planner-actions"><button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button><button class="outline-btn surprise-btn" id="surprisePlan">Удиви нас</button></div>
+  <div class="planner-actions"><button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button><button class="outline-btn surprise-btn" id="surprisePlan">Удиви нас</button><button class="outline-btn surprise-btn" id="homeEvening">Домашний вечер</button></div>
   <div id="planResult" class="plan-result" hidden></div>
   <p class="planner-disclaimer">Пока это подборка идей, а не бронирование реальных мест.</p>
 </section>
 
 <section class="section memory-section" id="memories-section">
   <div class="section-head"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Наши воспоминания</h2><p>Сохраняйте фотографии, места и маленькие истории, к которым захочется вернуться.</p></div><span class="section-number">03</span></div>
-  <div class="memory-card"><span class="memory-icon">∞</span><div><strong id="visitedCount">0 воспоминаний</strong><p id="visitedList">Здесь будут ваши совместные открытия.</p></div></div>
+  <div class="memory-card"><span class="memory-icon">∞</span><div><strong id="visitedCount">0 воспоминаний</strong><p id="visitedList">Здесь будут ваши совместные открытия.</p></div></div><div class="achievement-strip" id="achievementStats"><div><strong id="achievementMemories">0</strong><small>воспоминаний</small></div><div><strong id="achievementPlans">0</strong><small>общих планов</small></div><div><strong id="achievementReady">0</strong><small>дел готово</small></div></div>
   <button class="outline-btn" id="addMemory">+ Сохранить воспоминание</button>
   <div class="memory-timeline" id="memoryTimeline"><div class="empty-state">Загружаем вашу историю…</div></div>
 </section>
