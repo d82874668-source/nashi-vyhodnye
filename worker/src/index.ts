@@ -424,6 +424,29 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules", ok: false, error: "Все ИИ-провайдеры недоступны" });
     return json({ source: "rules", weather: mo, places: found.slice(0, 8), text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные: " + dateLabel + ". Нашёл " + found.length + " проверенных мест рядом. ИИ-сервисы временно недоступны; выберите место из списка ниже." });
   }
+  if (m === "GET" && path === "/notes") {
+    const rows: any[] = (await db.prepare("SELECT id,title,due_at,completed,created_by,created_at,sent_at FROM notes WHERE pair_id=? ORDER BY completed ASC,due_at ASC,id DESC").bind(pairOf(u)).all()).results;
+    return json(rows);
+  }
+  if (m === "POST" && path === "/notes") {
+    const title = str(body.title, 160, true);
+    const local = str(body.due_local, 16, true);
+    if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(local)) throw new HttpErr(400, "Укажите корректные дату и время");
+    const dueAt = Math.floor(Date.parse(local + ":00+04:00") / 1000);
+    if (!Number.isFinite(dueAt) || dueAt <= Math.floor(Date.now()/1000) || dueAt > Math.floor(Date.now()/1000) + 366*86400) throw new HttpErr(400, "Выберите время в будущем, не дальше чем на год");
+    const result = await db.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(pairOf(u),title,dueAt,u.tg_id).run();
+    return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "PUT" && (g = path.match(/^\\/notes\\/(\\d+)$/))) {
+    const result = await db.prepare("UPDATE notes SET completed=? WHERE id=? AND pair_id=?").bind(body.completed ? 1 : 0,Number(g[1]),pairOf(u)).run();
+    if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
+    return json({ok:true});
+  }
+  if (m === "DELETE" && (g = path.match(/^\\/notes\\/(\\d+)$/))) {
+    const result = await db.prepare("DELETE FROM notes WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
+    if (!result.meta.changes) throw new HttpErr(404,"Заметка не найдена");
+    return json({ok:true});
+  }
   if (m === "GET" && path === "/plans") {
     const rows: any[] = (await db.prepare("SELECT * FROM plans WHERE pair_id=? ORDER BY day").bind(pairOf(u)).all()).results;
     for (const p of rows) p.votes = (await db.prepare("SELECT tg_id FROM votes WHERE plan_id=?").bind(p.id).all()).results.map((v: any) => v.tg_id);
@@ -544,6 +567,30 @@ async function webhook(req: Request, env: Env) {
   return new Response("ok");
 }
 
+async function dueNotes(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS note_deliveries (
+    note_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(note_id,tg_id)
+  )`).run();
+  const now = Math.floor(Date.now()/1000);
+  const due: any[] = (await env.DB.prepare("SELECT id,pair_id,title,due_at FROM notes WHERE completed=0 AND sent_at IS NULL AND due_at<=? ORDER BY due_at LIMIT 100").bind(now).all()).results;
+  for (const note of due) {
+    const recipients: any[] = (await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=?").bind(note.pair_id).all()).results;
+    if (!recipients.length) continue;
+    const date = new Date(Number(note.due_at)*1000);
+    const when = new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(date);
+    const message = "🔔 Напоминание\n" + note.title + "\n\n" + when;
+    for (const recipient of recipients) {
+      const lock = await env.DB.prepare("INSERT OR IGNORE INTO note_deliveries(note_id,tg_id) VALUES(?,?)").bind(note.id,recipient.tg_id).run();
+      if (!lock.meta.changes) continue;
+      const sent = await tgSend(env,Number(recipient.tg_id),message);
+      if (!sent) await env.DB.prepare("DELETE FROM note_deliveries WHERE note_id=? AND tg_id=?").bind(note.id,recipient.tg_id).run();
+    }
+    const delivered: any = await env.DB.prepare("SELECT COUNT(*) n FROM note_deliveries WHERE note_id=?").bind(note.id).first();
+    if (Number(delivered?.n||0) >= recipients.length) await env.DB.prepare("UPDATE notes SET sent_at=CURRENT_TIMESTAMP WHERE id=? AND sent_at IS NULL").bind(note.id).run();
+  }
+}
+
 async function reminders(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS reminder_log (
     pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
@@ -602,5 +649,12 @@ export default {
     }
     return env.ASSETS.fetch(req);
   },
-  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(reminders(env)); },
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil((async()=> {
+      await dueNotes(env);
+      const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+      const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
+      if (hour === "09" && minute === "00") await reminders(env);
+    })());
+  },
 };
