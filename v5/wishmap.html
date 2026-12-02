@@ -110,7 +110,7 @@ header{animation:fd .9s both}@keyframes fd{from{opacity:0;transform:translateY(-
 
 :root[data-theme="sunset"]{--bg1:#ffe2d0;--bg2:#ffcfc2;--bg3:#f3c4e6;--card:rgba(255,248,244,.78);--ink:#5b2e3a;--mute:#a1707a;--pink:#ff8e7a;--lav:#c76ad9;--mint:#ffc27a;--peach:#ffb199;--line:rgba(199,106,217,.25);--shadow:0 12px 34px rgba(199,106,217,.25);--inp:rgba(255,255,255,.75);--sheet:#fff4ee}
 :root[data-theme="mint"]{--bg1:#d9f5ea;--bg2:#cfeaf6;--bg3:#e6f6d8;--card:rgba(246,255,252,.78);--ink:#24474d;--mute:#5f8a8f;--pink:#5fcfae;--lav:#4f9fd6;--mint:#8fe0c4;--peach:#c2ecd8;--line:rgba(79,159,214,.28);--shadow:0 12px 34px rgba(79,159,214,.22);--inp:rgba(255,255,255,.75);--sheet:#f1fffa}
-.wrap{padding-top:76px}input,textarea{font-size:16px}.sheet{max-height:88dvh}.wh h3{overflow-wrap:anywhere}.tab{min-height:44px}
+.wrap{padding-top:76px}input,textarea{font-size:16px}.sheet{max-height:88dvh}.wh h3{overflow-wrap:anywhere}.tab{min-height:44px}.wish-search{margin:0 0 12px}.wish-search input{margin:0;background:var(--card)}.wish[hidden],#wishSearchEmpty[hidden]{display:none!important}
 .card{box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.4)}
 .ring svg.r{filter:drop-shadow(0 6px 14px rgba(169,149,238,.55))}
 .tile{position:relative;overflow:hidden}.tile::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-100%);animation:sh 5s infinite}@keyframes sh{60%,100%{transform:translateX(100%)}}
@@ -241,8 +241,9 @@ function wishesHtml(){
  const cats=[...new Set(S.wishes.map(cn).filter(Boolean))];
  const list=S.wishes.filter(w=>cat==="all"||(cat==="__mine"?w.by===me:cn(w)===cat)).sort((a,b)=>(pct(a)===100)-(pct(b)===100)||b.ts-a.ts);
  const f=(cats.length>1||me)?`<div class="filters"><button class="chip ${cat==="all"?"on":""}" data-a="cat" data-v="all">Все</button>${me?`<button class="chip ${cat==="__mine"?"on":""}" data-a="cat" data-v="__mine">Мои</button>`:""}${cats.map(c=>`<button class="chip ${cat===c?"on":""}" data-a="cat" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`:"";
- if(!list.length)return f+`<div class="empty">${ic("sparkle",44)}Пока пусто.<br>Нажмите «+», чтобы добавить первую мечту</div>`;
- return f+list.map(w=>{const p=pct(w),st=w.steps||[],cm=w.comments||[],i=ci(w);return `<div class="card wish ${p===100?"done":""} ${open[w.id]?"open":""}">
+ const search=S.wishes.length?`<div class="wish-search"><input id="wishSearch" type="search" maxlength="100" placeholder="Найти мечту по названию, заметке или категории" aria-label="Поиск по желаниям"></div>`:"";
+ if(!list.length)return f+search+`<div class="empty">${ic("sparkle",44)}Пока пусто.<br>Нажмите «+», чтобы добавить первую мечту</div>`;
+ return f+search+list.map(w=>{const p=pct(w),st=w.steps||[],cm=w.comments||[],i=ci(w);return `<div class="card wish ${p===100?"done":""} ${open[w.id]?"open":""}" data-wish-search="${esc([w.title,w.note||"",cn(w)||""].join(" ").toLocaleLowerCase("ru"))}">
  ${w.img?`<img class="cover" src="${w.img}">`:""}<div class="wh" data-a="tog" data-id="${w.id}"><div class="tile t${i}">${ic(p===100?"check":CATS[i][0],24)}</div><div style="flex:1;min-width:0"><h3>${esc(w.title)}</h3>${w.note?`<p class="note">${esc(w.note)}</p>`:""}<div class="meta"><span>${esc(cn(w)||"")}</span>${w.by?`<span>${ic("user",13)}${esc(w.by)}</span>`:""}${w.due?dueB(w.due,p):""}<span>${ic("msg",13)}${cm.length}</span></div></div><span class="pct">${p}%</span></div>
  <div class="bar" style="margin-top:12px"><i style="width:${p}%"></i></div>
  <div class="more"><div class="sl"><div class="slh"><span>Насколько продвинулись</span><b id="pv_${w.id}">${p}%</b></div><input type="range" min="0" max="100" step="5" value="${p}" data-a="prog" data-id="${w.id}"></div>
@@ -301,7 +302,7 @@ document.addEventListener("click",async e=>{
  else if(a==="delW")confirmSheet("Желание и все комментарии к нему будут удалены.",()=>del("wishes",id));
  else if(a==="delM")confirmSheet("Воспоминание будет удалено.",()=>del("memories",id));
 });
-document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.a==="prog"){const v=t.value,b=$("#pv_"+t.dataset.id);b.textContent=v+"%";const bar=t.closest(".wish").querySelector(".bar i");if(bar)bar.style.width=v+"%"}});
+document.addEventListener("input",e=>{const t=e.target;if(t.id==="wishSearch"){const q=t.value.trim().toLocaleLowerCase("ru");let visible=0;document.querySelectorAll("#view .wish[data-wish-search]").forEach(card=>{const match=(card.dataset.wishSearch||"").includes(q);card.hidden=!match;if(match)visible++});const empty=$("#wishSearchEmpty");if(empty)empty.hidden=visible>0;return}if(t.dataset&&t.dataset.a==="prog"){const v=t.value,b=$("#pv_"+t.dataset.id);b.textContent=v+"%";const bar=t.closest(".wish").querySelector(".bar i");if(bar)bar.style.width=v+"%"}});
 document.addEventListener("change",async e=>{const t=e.target;if(t.id==="f_img")return pickImg(t);if(t.dataset&&t.dataset.a==="prog"){const w=S.wishes.find(x=>x.id===t.dataset.id);if(w){const v=+t.value,o={...w,prog:v,done:v===100};open[w.id]=true;if(await save("wishes",o)&&v===100)hearts()}}});
 (async()=>{try{if(!(window.Telegram?.WebApp?.initData||window.parent?.Telegram?.WebApp?.initData)){toast("Откройте карту через Telegram");return}await sub()}catch(e){toast("Не удалось загрузить карту: "+e.message)}})();
 render();
