@@ -295,6 +295,42 @@ function buildTimeline(){
  completedWishRows().forEach(x=>{const item=x.item||x;const date=item.completed_at||item.completedAt||x.completed_at||item.target_date||x.target_date||'';events.push({type:'wish',date,title:item.title||x.title,detail:item.description||item.note||'Исполненное желание',photo:item.image_url||x.image_url,sort:date||''})});
  return events.sort((a,b)=>{if(a.sort&&b.sort)return String(b.sort).localeCompare(String(a.sort));if(a.sort)return -1;if(b.sort)return 1;return 0});
 }
+function relationshipDayCount(start){
+ const a=new Date(start+'T12:00:00'),b=new Date();b.setHours(12,0,0,0);
+ return Math.max(0,Math.floor((b-a)/86400000));
+}
+function relationshipAnniversary(start){
+ const source=parse(start),now=new Date(),year=now.getFullYear();
+ const make=y=>new Date(y,source.getMonth(),Math.min(source.getDate(),new Date(y,source.getMonth()+1,0).getDate()));
+ let next=make(year);if(next<new Date(now.getFullYear(),now.getMonth(),now.getDate()))next=make(year+1);
+ return next;
+}
+function renderRelationshipStory(){
+ const start=state.pair?.relationship_start_date,headline=$('#relationshipHeadline'),sub=$('#relationshipSubline'),counter=$('#relationshipCounter'),button=$('#setRelationshipDate');
+ if(!headline||!sub||!counter)return;
+ if(!start){headline.textContent='Ваша история начинается здесь';sub.textContent='Укажите дату, с которой начались ваши отношения — она будет общей для вас обоих.';counter.hidden=true;button.textContent='Указать дату';return}
+ const days=relationshipDayCount(start),date=parse(start),years=Math.floor(days/365.2425),next=relationshipAnniversary(start),until=Math.round((new Date(next.getFullYear(),next.getMonth(),next.getDate())-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/86400000);
+ headline.textContent=years?years+' '+(years===1?'год':years>=2&&years<=4?'года':'лет')+' вашей истории':'Всё только начинается';
+ sub.textContent='Вместе с '+date.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+ $('#relationshipDays').textContent=days.toLocaleString('ru-RU');
+ $('#relationshipNext').textContent=until===0?'Сегодня ваша годовщина':until===1?'До следующей годовщины — 1 день':'До следующей годовщины — '+until+' дн.';
+ counter.hidden=false;button.textContent='Изменить дату';
+}
+function openRelationshipDateForm(){
+ if(!requireTelegram())return;
+ const current=state.pair?.relationship_start_date||'';
+ overlay('<span class="eyebrow">ВАША ОБЩАЯ ИСТОРИЯ</span><h2>Когда начались отношения?</h2><p>Эта дата будет общей для вас обоих. Её можно будет изменить позже.</p><form id="relationshipDateForm" class="modal-form"><label>Дата начала отношений<input id="relationshipStartDate" type="date" required max="'+iso(today())+'" value="'+esc(current)+'"></label><button class="primary-btn" type="submit">Сохранить дату</button></form>');
+ $('#relationshipDateForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{const value=$('#relationshipStartDate').value;await api('/relationship-start-date',{method:'PUT',body:JSON.stringify({start_date:value})});state.pair.relationship_start_date=value;closeModal();renderRelationshipStory();toast('Дата вашей истории сохранена для вас обоих')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
+}
+function openStoryBook(){
+ const events=buildTimeline().filter(x=>x.type!=='plan'||x.status==='План выбрали оба');
+ const start=state.pair?.relationship_start_date;
+ const cover=start?'<p class="story-book-date">Вместе с '+esc(timelineDateLabel(start))+'</p>':'<p class="story-book-date">Наша общая история</p>';
+ const pages=events.length?events.slice(0,40).map(x=>'<article class="story-book-entry">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(({memory:'Воспоминание',plan:'Общий план',place:'Место',date:'Важная дата',wish:'Исполненная мечта'})[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join(''):'<p class="empty-state">Пока недостаточно записей. Сохраняйте воспоминания, места и важные события — они соберутся в книгу.</p>';
+ overlay('<div class="story-book-content"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · АЛЬБОМ ДВОИХ</span><h2>Наша история</h2>'+cover+'<div class="story-book-pages">'+pages+'</div></div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printStoryBook" '+(events.length?'':'disabled')+'>Распечатать / сохранить PDF</button><button class="quiet-btn" id="closeStoryBook">Закрыть</button></div>');
+ $('#closeStoryBook').onclick=closeModal;
+ $('#printStoryBook').onclick=()=>window.print();
+}
 function renderVisited(){
  const items=state.memories||[],n=items.length;
  $('#visitedCount').textContent=n+' '+(n===1?'воспоминание':n>=2&&n<=4?'воспоминания':'воспоминаний');
@@ -493,6 +529,8 @@ function openChecklistForm(){
  $('#checklistForm').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;setBusy(btn,true);try{await api('/checklist',{method:'POST',body:JSON.stringify({title:$('#checklistTitle').value})});closeModal();await loadCoupleSpace();toast('Пункт добавлен')}catch(err){toast(err.message)}finally{setBusy(btn,false)}};
 }
 $('#addMemory')?.addEventListener('click',openMemoryForm);
+$('#setRelationshipDate')?.addEventListener('click',openRelationshipDateForm);
+$('#openStoryBook')?.addEventListener('click',openStoryBook);
 $('#addImportantDate')?.addEventListener('click',openImportantDateForm);
 $('#addPoll')?.addEventListener('click',openPollForm);
 $('#addChecklistItem')?.addEventListener('click',openChecklistForm);
@@ -566,7 +604,7 @@ document.addEventListener('click',async e=>{
  }catch(err){toast(err.message)}finally{if(action.isConnected)setBusy(action,false)}
 });
 
-async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadWishmap(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
+async function boot(){if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor?.('#f5f5f0');Telegram.WebApp.setBackgroundColor?.('#f5f5f0')}if(!state.initData){requireTelegram();return}try{const data=await api('/me');state.me=data.user;state.pair=data.pair;renderRelationshipStory();try{state.adminConfig=await api('/admin/config');state.isAdmin=true}catch{state.adminConfig=null;state.isAdmin=false}if(!state.pair){const code=new URLSearchParams(location.search).get('join')||new URLSearchParams(location.hash.slice(1)).get('join');if(code){await api('/join/'+encodeURIComponent(code),{method:'POST'});history.replaceState({},'',location.pathname)}const fresh=await api('/me');state.me=fresh.user;state.pair=fresh.pair;renderRelationshipStory()}if(!state.pair){onboarding();return}const mate=(state.pair.members||[]).find(x=>x.tg_id!==state.me.tg_id);$('.couple-label').textContent=mate?'ВМЕСТЕ':'ПРИГЛАСИТЕ';$('.avatar-one').textContent=(state.me.name||'Я').slice(0,1).toUpperCase();$('.avatar-two').textContent=mate?(mate.name||'').slice(0,1).toUpperCase():'+';$('#coupleStatus').disabled=false;state.month=new Date();state.selected=today();await loadCalendar();renderCalendar();renderNext();await Promise.all([loadWeather(),loadPlans(),loadNotes(),loadMemories(),loadWishmap(),loadCoupleSpace()]);}catch(e){overlay('<span class="eyebrow">НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ</span><h2>Не получилось загрузить ваше пространство</h2><p>'+esc(e.message)+'</p><button class="primary-btn" id="retryBoot">Попробовать снова</button>');$('#retryBoot').onclick=()=>{closeModal();boot()}}}
 function presenceAgo(ts){if(!ts)return'Ещё не заходил(а)';const diff=Math.max(0,Date.now()-Number(ts));if(diff<60000)return'Только что';if(diff<3600000)return Math.floor(diff/60000)+' мин. назад';const d=new Date(Number(ts));if(new Date().toDateString()===d.toDateString())return'Сегодня в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' в '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
 function renderPresence(){const list=state.presence||[];const mine=String(state.me?.tg_id||'');const mate=list.find(x=>String(x.tg_id)!==mine);const me=list.find(x=>String(x.tg_id)===mine);const person=(x,label)=>'<article class="presence-person"><span class="presence-avatar">'+esc((x?.name||label||'?').slice(0,1).toUpperCase())+'</span><div class="presence-copy"><strong>'+esc(x?.name||label)+'</strong><small class="'+(x?.online?'online':'offline')+'">'+(x?.online?'Сейчас в сети':x?.last_seen?'Был(а) в сети '+esc(presenceAgo(x.last_seen)):'Ещё не заходил(а)')+'</small></div><i class="presence-dot '+(x?.online?'online':'offline')+'"></i></article>';
 const content=$('#presenceContent');if(content)content.innerHTML='<div class="presence-list">'+person(me,'Вы')+person(mate,'Вторая половинка')+'</div><p class="presence-footnote">Статус обновляется автоматически, пока приложение открыто.</p>';}
