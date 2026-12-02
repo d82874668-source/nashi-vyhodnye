@@ -1215,7 +1215,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     db.prepare("SELECT title,due_at,completed FROM notes WHERE pair_id=? AND completed=0 ORDER BY due_at LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,place,day,rating,comment FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 12").bind(pairId).all(),
-    db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all(),
+    db.prepare("SELECT cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? ORDER BY cm.id DESC LIMIT 10").bind(String(chatId)).all(),
     db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
     db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
     db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost,created_at FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
@@ -1235,7 +1235,16 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
       created_at: row.created_at || null
     };
   });
-  const history = (recent.results as any[]).reverse().map(x=>({role:x.role==="assistant"?"assistant":"user",content:String(x.content).slice(0,1200)}));
+  const history = (recent.results as any[]).reverse().map(x=>{
+    const role=x.role==="assistant"?"assistant":"user";
+    let content=String(x.content).slice(0,1200);
+    if(role==="user" && Number(x.tg_id)!==0){
+      const author=String(x.author_name||"Участник").trim().slice(0,60);
+      // Older group context entries already contain "Имя: текст"; avoid adding the name twice.
+      if(author && !/^[^:\\n]{1,60}:\\s/.test(content)) content=author+": "+content;
+    }
+    return {role,content};
+  });
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
   const calendar = await status(env,pairId,pair.start_date||"2026-11-28",Array.from({length:14},(_,i)=>Math.floor(todayUtc/86400000)+i));
   const planRows = plans.results as any[];
