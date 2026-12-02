@@ -1410,7 +1410,7 @@ async function tgAnswerCallback(env: Env, callbackId: string, text?: string) {
 
 
 function isMovieRecommendationIntent(text:string):boolean {
-  const value=text.toLowerCase().replace(/ё/g,"е").replace(/[!?.,;:]+/g," ").replace(/\\s+/g," ").trim();
+  const value=text.toLowerCase().replace(/ё/g,"е").replace(/[!?.,;:]+/g," ").replace(/\s+/g," ").trim();
   if(!value) return false;
   const media="(?:фильм(?:ы|а|ов|е|ом)?|кино|сериал(?:ы|а|ов|е|ом)?|мультфильм(?:ы|а|ов|е|ом)?|movie|movies|series)";
   const recommendation="(?:посоветуй|порекомендуй|подбери|выбери|найди|что посмотреть|что бы посмотреть|хочу посмотреть|давай посмотрим|включить на вечер|на вечер|для просмотра|кин(?:о|чик)-вечер)";
