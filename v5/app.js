@@ -142,6 +142,7 @@ function renderCalendar(){
   b.type='button';b.className='day '+(t==='rest'?'offday':t==='work'?'workday':t==='vacation'?'vacationday':'customday')+(dayPlans.length?' has-plan':'')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');
   b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+', '+(t==='rest'?'выходной':t==='work'?'рабочая смена':t==='vacation'?'отпуск':'изменён')+(dayPlans.length?', планов: '+dayPlans.length:''));
   b.setAttribute('aria-pressed',String(sameDay(d,state.selected)));
+  if(sameDay(d,today()))b.setAttribute('aria-current','date');
   b.tabIndex=sameDay(d,state.selected)?0:-1;b.dataset.calendarDay=day;
   b.innerHTML='<span class="day-number">'+n+'</span><small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';
   b.onclick=()=>{state.selected=d;renderCalendar()};wrap.append(b)
