@@ -1067,6 +1067,8 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   if (!binding) return false;
   const member: any = await env.DB.prepare("SELECT tg_id FROM users WHERE tg_id=? AND pair_id=?").bind(Number(msg.from.id),Number(binding.pair_id)).first();
   if (!member) return false;
+  // Keep the group-message idempotency table bounded, just like private-message processing.
+  await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const username = String(env.BOT_USERNAME || "").toLowerCase();
   const mention = !!username && text.toLowerCase().includes("@"+username);
   const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
