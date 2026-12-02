@@ -652,8 +652,9 @@ function attachSectionCollapse(element){
  const button=document.createElement('button');
  button.type='button';
  button.className='section-collapse-toggle';
- button.innerHTML='<span>Свернуть</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
+ button.innerHTML='<span class="collapse-label">Свернуть раздел</span><span class="collapse-symbol" aria-hidden="true">−</span>';
  button.setAttribute('aria-label','Свернуть раздел');
+ button.title='Свернуть этот раздел';
  button.setAttribute('aria-expanded','true');
  heading.append(button);
  element.dataset.collapseReady='1';
@@ -663,7 +664,9 @@ function attachSectionCollapse(element){
   element.classList.toggle('is-collapsed',!open);
   button.setAttribute('aria-expanded',String(open));
   button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
-  button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+  button.title=(open?'Свернуть':'Развернуть')+' этот раздел';
+  button.querySelector('.collapse-label').textContent=open?'Свернуть раздел':'Развернуть раздел';
+  button.querySelector('.collapse-symbol').textContent=open?'−':'+';
   if(persist)writeState(open?'open':'closed');
  };
  let saved=null;try{saved=localStorage.getItem(key)}catch{}
@@ -679,14 +682,18 @@ function initCompactSections(){
   const panel=document.getElementById(id),heading=panel?.querySelector('.couple-feature-head');
   if(!panel||!heading||panel.dataset.collapseReady==='1')return;
   const button=document.createElement('button');button.type='button';button.className='feature-collapse-toggle';
-  button.innerHTML='<span>Свернуть</span><span class="compact-chevron" aria-hidden="true">⌄</span>';
+  button.innerHTML='<span class="collapse-label">Свернуть раздел</span><span class="collapse-symbol" aria-hidden="true">−</span>';
+  button.setAttribute('aria-label','Свернуть подраздел');
+  button.title='Свернуть этот подраздел';
   heading.append(button);panel.dataset.collapseReady='1';
   const key='nashi-feature-v3-'+id;
   const setOpen=(open,persist=true)=>{
    panel.classList.toggle('feature-collapsed',!open);
    button.setAttribute('aria-expanded',String(open));
    button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' подраздел');
-   button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
+   button.title=(open?'Свернуть':'Развернуть')+' этот подраздел';
+   button.querySelector('.collapse-label').textContent=open?'Свернуть раздел':'Развернуть раздел';
+   button.querySelector('.collapse-symbol').textContent=open?'−':'+';
    if(persist){try{localStorage.setItem(key,open?'open':'closed')}catch{}}
   };
   let saved=null;try{saved=localStorage.getItem(key)}catch{}
