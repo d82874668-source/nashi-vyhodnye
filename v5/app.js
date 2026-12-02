@@ -336,26 +336,35 @@ function renderChecklist(){
 let coupleSpaceRequestId=0;
 async function loadCoupleSpace(){
  const requestId=++coupleSpaceRequestId;
- const [importantDates,polls,checklist]=await Promise.all([api('/important-dates'),api('/polls'),api('/checklist')]);
+ const results=await Promise.allSettled([api('/important-dates'),api('/polls'),api('/checklist')]);
  if(requestId!==coupleSpaceRequestId)return;
- state.importantDates=importantDates;state.polls=polls;state.checklist=checklist;
+ if(results.every(x=>x.status==='rejected'))throw results[0].reason;
+ if(results[0].status==='fulfilled')state.importantDates=results[0].value;
+ if(results[1].status==='fulfilled')state.polls=results[1].value;
+ if(results[2].status==='fulfilled')state.checklist=results[2].value;
+ results.forEach((x,i)=>{if(x.status==='rejected')console.warn(['Important dates','Polls','Checklist'][i]+' refresh failed',x.reason)});
  renderImportantDates();renderPolls();renderChecklist();renderAchievements();
 }
 async function compressMemoryPhoto(file){
  if(!file)return '';
  if(!file.type.startsWith('image/'))throw Error('Выберите файл изображения');
+ if(file.size>15*1024*1024)throw Error('Фотография больше 15 МБ. Выберите файл поменьше.');
  const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Не удалось прочитать фотографию'));reader.readAsDataURL(file)});
  const img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('Не удалось открыть фотографию'));image.src=data});
- let width=Math.min(1000,img.width),height=Math.round(img.height*width/img.width),quality=.72,output='';
+ if(!img.naturalWidth||!img.naturalHeight)throw Error('Не удалось определить размер фотографии');
+ const scale=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight));
+ let width=Math.max(1,Math.round(img.naturalWidth*scale)),height=Math.max(1,Math.round(img.naturalHeight*scale)),quality=.72,output='';
  for(let attempt=0;attempt<4;attempt++){
-  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(img,0,0,width,height);
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  const context=canvas.getContext('2d');if(!context)throw Error('Браузер не смог подготовить фотографию');
+  context.drawImage(img,0,0,width,height);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
   if(!blob)throw Error('Не удалось обработать фотографию');
   output=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Не удалось обработать фотографию'));reader.readAsDataURL(blob)});
   if(output.length<170000)return output;
-  width=Math.round(width*.78);height=Math.round(height*.78);quality=Math.max(.45,quality-.08);
+  width=Math.max(1,Math.round(width*.78));height=Math.max(1,Math.round(height*.78));quality=Math.max(.45,quality-.08);
  }
- throw Error('Фотография слишком большая. Выберите снимок меньшего размера.');
+ throw Error('Фотография слишком большая после сжатия. Выберите снимок меньшего размера.');
 }
 function openHomeEvening(){
  const ideas=[
