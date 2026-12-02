@@ -5,7 +5,7 @@ export function extractCouplePreference(text: string): { kind: PreferenceKind; v
   if (!raw || raw.length > 300) return null;
 
   const explicit = raw.match(/^(?:катюша[,! ]*)?(?:запомни|запомни пожалуйста|учти на будущее)[: ,—-]*(.+)$/iu);
-  const body = (explicit?.[1] || raw).trim();
+  const body = (explicit?.[1] || raw).trim().replace(/^что\s+/iu, "");
 
   const budget = body.match(/(?:наш|общий|обычный)?\s*бюджет(?:\s+на\s+(?:выходные|свидание|досуг|поход))?\s*(?:—|:|до|около|примерно)?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(манат(?:а|ов)?|azn|₼|руб(?:лей|ля)?|р(?:уб)?\.?|usd|\$|евро|€)/iu);
   if (budget) return { kind: "budget", value: budget[0].replace(/\s+/g, " ").trim() };
