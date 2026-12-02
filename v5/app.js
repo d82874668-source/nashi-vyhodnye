@@ -86,7 +86,8 @@ function renderNext(){
  $('#nextDayTitle').textContent=best?(first.getMonth()===last.getMonth()?fmt(first)+' — '+last.getDate()+' '+last.toLocaleDateString('ru-RU',{month:'long'}):fmt(first)+' — '+fmt(last)):first.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
  $('#nextDayText').textContent=best?'Ближайшее свободное окно: '+best.length+' '+(best.length<5?'дня':'дней')+' подряд. Можно планировать поездку или отдых.':sameDay(first,today())?'Сегодня у вас выходной. Самое время придумать что-нибудь приятное.':'Ближайший свободный день — хороший повод придумать что-нибудь приятное.';
 }
-function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const start=parse(cycleStart());const diff=Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
+function dayWord(n){const m10=n%10,m100=n%100;return m100>=11&&m100<=14?'дней':m10===1?'день':m10>=2&&m10<=4?'дня':'дней'}
+function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const [y,m,day]=cycleStart().split('-').map(Number);const startUtc=Date.UTC(y,m-1,day),dateUtc=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const diff=Math.round((dateUtc-startUtc)/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
 async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=120')}
 function renderCalendarPlans(){
