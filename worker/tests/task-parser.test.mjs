@@ -260,3 +260,16 @@ test("keeps conflicting individual preferences visible instead of merging them",
   assert.equal(profile.stable_signals.length, 2);
   assert.deepEqual(profile.stable_signals.map(x => x.kind).sort(), ["dislike", "like"]);
 });
+
+
+test("surfaces opposing stable preferences as a conflict for balanced recommendations", () => {
+  const profile = buildCoupleProfile({ signals: [
+    { kind: "like", scope: "individual", signal_key: "шумные клубы", value: "шумные клубы", author_name: "Алексей", hits: 2 },
+    { kind: "dislike", scope: "individual", signal_key: "шумные клубы", value: "шумные клубы", author_name: "Мария", hits: 2 }
+  ]});
+  assert.equal(profile.preference_conflicts.length, 1);
+  assert.equal(profile.preference_conflicts[0].topic, "шумные клубы");
+  assert.deepEqual(profile.preference_conflicts[0].positions.map(x => x.kind).sort(), ["dislike", "like"]);
+  assert.deepEqual(profile.preference_conflicts[0].positions.find(x => x.kind === "like").authors, ["Алексей"]);
+  assert.deepEqual(profile.preference_conflicts[0].positions.find(x => x.kind === "dislike").authors, ["Мария"]);
+});
