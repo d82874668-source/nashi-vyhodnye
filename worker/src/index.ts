@@ -990,6 +990,8 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   const messageId = Number(msg.message_id || 0);
   const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id), messageId).run();
   if (!lock.meta.changes) return true;
+  // Keep the idempotency table bounded; old Telegram updates cannot be retried indefinitely.
+  await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const task = extractGroupTask(question);
   if (task) {
     try { await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(Number(user.pair_id), task.title, task.dueAt, Number(msg.from.id)).run(); }
@@ -999,8 +1001,15 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
     return true;
   }
-  const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), question.slice(0, 1500));
-  await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
+  try {
+    const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), question.slice(0, 1500));
+    await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\\n\\n" : "") + answer);
+  } catch (error) {
+    // Release the update lock if an unexpected database/runtime error interrupted processing.
+    await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
+    console.error("Private assistant message failed", error);
+    await tgSend(env, Number(msg.chat.id), "Не получилось обработать сообщение из-за временной ошибки. Попробуйте отправить его ещё раз.");
+  }
   return true;
 }
 async function webhook(req: Request, env: Env) {
