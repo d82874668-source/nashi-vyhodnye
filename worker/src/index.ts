@@ -1,4 +1,5 @@
 import { extractGroupTask, isTaskIntent } from "./task-parser";
+import { extractCouplePreference } from "./couple-preferences";
 import { v5Files } from "./v5-assets";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
@@ -778,17 +779,27 @@ async function createChatLinkCode(env: Env, tgId: number) {
 
 async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId: number, userName: string, question: string): Promise<string> {
   const db = env.DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS couple_preferences (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,value))").run();
+  const capturedPreference = extractCouplePreference(question);
+  if (capturedPreference) {
+    if (capturedPreference.kind === "budget") await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND kind='budget'").bind(pairId).run();
+    await db.prepare("INSERT OR IGNORE INTO couple_preferences(pair_id,kind,value,created_by) VALUES(?,?,?,?)").bind(pairId,capturedPreference.kind,capturedPreference.value,tgId).run();
+    await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40)").bind(pairId,pairId).run();
+    const labels: Record<string,string> = {like:"Предпочтение",dislike:"Не нравится",visited:"Уже посещали",budget:"Бюджет",avoid:"Не предлагать"};
+    return "Запомнила для ваших общих рекомендаций: «" + labels[capturedPreference.kind] + " — " + capturedPreference.value + "». Буду учитывать это при подборе идей.";
+  }
   const pair: any = await db.prepare("SELECT city,start_date,lat,lon FROM pairs WHERE id=?").bind(pairId).first();
   if (!pair) return "Не удалось найти ваше общее пространство. Переподключите чат командой /linkchat.";
   const todayParts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>todayParts.find(x=>x.type===type)?.value||"";
   const today = part("year")+"-"+part("month")+"-"+part("day");
-  const [plans, notes, dates, memories, recent] = await Promise.all([
+  const [plans, notes, dates, memories, recent, preferences] = await Promise.all([
     db.prepare("SELECT day,title,note,status FROM plans WHERE pair_id=? AND day>=? ORDER BY day LIMIT 20").bind(pairId,today).all(),
     db.prepare("SELECT title,due_at,completed FROM notes WHERE pair_id=? AND completed=0 ORDER BY due_at LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,place,day,rating FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 8").bind(pairId).all(),
-    db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all()
+    db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all(),
+    db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
   ]);
   const history = (recent.results as any[]).reverse().map(x=>({role:x.role==="assistant"?"assistant":"user",content:String(x.content).slice(0,1200)}));
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
@@ -840,7 +851,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
         const current=unique.get(key);
         if(!current||meters<current.distance_m)unique.set(key,{name:place.name,category:place.category,address:place.address||"адрес не указан",distance_m:Math.round(meters),distance_km:Number((meters/1000).toFixed(1)),hours:place.hours||"нет данных",fee:place.fee||null,website:place.website||null,map:place.map||null,description:place.description||"",source:place.source||"OpenStreetMap"});
       }
-      nearbyPlaces.push(...[...unique.values()].sort((a,b)=>a.distance_m-b.distance_m).slice(0,12));
+      const visited = (preferences.results as any[]).filter(x=>x.kind==="visited").map(x=>String(x.value).toLocaleLowerCase("ru"));
+      nearbyPlaces.push(...[...unique.values()].filter(place=>!visited.some(v=>v.includes(String(place.name).toLocaleLowerCase("ru"))||String(place.name).toLocaleLowerCase("ru").includes(v))).sort((a,b)=>a.distance_m-b.distance_m).slice(0,12));
     } catch { /* place search is optional; the assistant still has calendar and weather context */ }
   }
   const context = {
@@ -854,7 +866,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     nearby_real_places: nearbyPlaces,
     place_search_radius_m: placeSearchRadius || null,
     upcoming_plans: plans.results, open_reminders: notes.results.map((x:any)=>({...x,due_at:new Date(Number(x.due_at)*1000).toISOString()})),
-    important_dates: dates.results, shared_memories: memories.results
+    important_dates: dates.results, shared_memories: memories.results,
+    couple_preferences: preferences.results
   };
   const cfg = await readAdminConfig(db);
   const system = [
@@ -865,6 +878,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Если пользователь спрашивает о задаче, напоминании или о том, что осталось сделать, сначала проверь open_reminders и недавнюю переписку. Если задача найдена — назови её и точный срок; не предлагай места. Если совпадения нет — честно скажи, что не видишь такой задачи, и уточни детали.",
     "Если пользователь формулирует действие как задачу без даты (например, «нужно решить вопрос с Рокси»), не переходи к рекомендациям досуга: попроси указать день и время для напоминания.",
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
+    "Учитывай couple_preferences как долговременные общие предпочтения пары: что им нравится, что не нравится, какие места они уже посещали, чего не предлагать и какой бюджет указан. Не предлагай повторно посещённые места, если пара явно не попросила вернуться. Не додумывай предпочтения; если бюджет не указан или устарел — уточни.",
+    "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
     "Ты можешь советовать и помогать планировать. Если спрашивают, куда сходить или чем заняться в выходные, сначала сверяйся с free_days_for_outings: это реальные свободные дни по циклу 2/2 и без уже добавленных планов. Не предлагай длительные дневные поездки на work_days; если свободных дней нет, предложи короткий вечерний вариант или уточни удобное время. Учитывай days_with_existing_plans и не дублируй занятые даты.",
     "Подбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь — помещения, при хорошей погоде — прогулки и открытые места. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Если в данных нет проверенных конкретных мест, предлагай типы занятий, а не вымышленные названия.",
     "Для рекомендаций мест используй nearby_real_places — это реальные результаты поиска поблизости. Не придумывай названия заведений, расстояния, адреса, ссылки, часы работы или цены. Указывай расстояние в километрах только по distance_km, а ссылку — только если map или website присутствует. Учитывай fee только если он явно указан; если цены нет, честно напиши, что её нужно уточнить. Не называй место бюджетным без подтверждённых цен.",
