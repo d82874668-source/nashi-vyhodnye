@@ -80,15 +80,32 @@ function weatherDescription(code: number): string {
 async function places(cat: string, lat: number, lon: number, radius = 15000, limit = 50) {
   if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
   const q = `[out:json][timeout:20];nwr${CATS[cat]}(around:${Math.max(1000, Math.min(50000, radius))},${lat},${lon});out center ${Math.max(1, Math.min(100, limit))};`;
-  const endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+  // Try independent Overpass instances. The main public endpoint can throttle or shed load;
+  // Asia-specific mirror improves coverage for Baku. Keep requests sequential and bounded.
+  const endpoints = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://ovp.dresel.systems/api-as/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter"
+  ];
   let elements: any[] = [];
   for (const endpoint of endpoints) {
     try {
-      const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" }, body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(12000) });
+      const r = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "Accept": "application/json",
+          "User-Agent": "NashiVyhodnye/1.0",
+          "Referer": "https://nashi-vyhodnye.d82874668.workers.dev/"
+        },
+        body: new URLSearchParams({ data: q }),
+        signal: AbortSignal.timeout(10000)
+      });
       if (!r.ok) continue;
       const data = await r.json() as any;
-      if (Array.isArray(data.elements)) { elements = data.elements; if (elements.length) break; }
-    } catch { /* try next public Overpass instance */ }
+      if (Array.isArray(data.elements) && data.elements.length) { elements = data.elements; break; }
+    } catch { /* try the next independent Overpass instance */ }
   }
   return elements.flatMap((e: any) => {
     const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon; if (!t.name || la == null || lo == null) return [];
@@ -199,7 +216,9 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const forecastIndex = restDays.length ? Math.max(0, d.time.indexOf(restDays[0])) : 0;
     const [mo, weatherCats] = mood(d.temperature_2m_max[forecastIndex], d.precipitation_probability_max[forecastIndex] ?? 0, d.wind_speed_10m_max[forecastIndex]);
     const pref = str(body.mood, 30);
-    const cats = pref === "active" ? cfg.criteria.categories.active : pref === "romantic" ? cfg.criteria.categories.romantic : pref === "calm" ? cfg.criteria.categories.calm : (cfg.criteria.categories.default.length ? cfg.criteria.categories.default : weatherCats);
+    const configuredCats = pref === "active" ? cfg.criteria.categories.active : pref === "romantic" ? cfg.criteria.categories.romantic : pref === "calm" ? cfg.criteria.categories.calm : cfg.criteria.categories.default;
+    // In automatic mode put weather-appropriate indoor options first, then add admin defaults.
+    const cats = pref ? configuredCats : [...new Set([...weatherCats, ...configuredCats])];
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
