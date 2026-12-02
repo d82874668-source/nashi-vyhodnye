@@ -335,7 +335,7 @@ function renderChecklist(){
 }
 function renderPlaceReviews(){
  const host=$('#placeReviewsList');if(!host)return;const items=state.placeReviews||[];
- host.innerHTML=items.length?items.map(r=>'<article class="couple-list-item"><div><strong>'+esc(r.name)+'</strong><p>'+esc([r.city,r.address].filter(Boolean).join(' · '))+'</p>'+(r.comment?'<p>'+esc(r.comment)+'</p>':'')+'</div><span class="review-score">'+esc(r.rating)+'/10</span><button type="button" class="quiet-btn" data-place-review-delete="'+r.id+'" aria-label="Удалить оценку">×</button></article>').join(''):'<div class="empty-state">Пока нет оценённых мест. Добавьте первое впечатление выше.</div>';
+ host.innerHTML=items.length?items.map(r=>'<article class="important-date-item"><div class="important-date-icon" aria-hidden="true">★</div><div class="important-date-copy"><strong>'+esc(r.name)+'</strong><small>'+esc([r.city,r.address].filter(Boolean).join(' · '))+'</small>'+(r.comment?'<small>'+esc(r.comment)+'</small>':'')+'</div><span class="date-countdown">'+esc(r.rating)+'/10</span><button type="button" class="quiet-btn" data-place-review-delete="'+r.id+'" aria-label="Удалить оценку">×</button></article>').join(''):'<div class="empty-state">Пока нет оценённых мест. Добавьте первое впечатление выше.</div>';
 }
 async function loadPlaceReviews(){state.placeReviews=await api('/place-reviews');renderPlaceReviews()}
 document.addEventListener('submit',async e=>{
