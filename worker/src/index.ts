@@ -605,7 +605,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         const getDayPart = (value: unknown): string => {
           const time = String(value || "").toLowerCase();
           if (/утр/.test(time)) return "Утро";
-          if (/день|после обеда/.test(time)) return "День";
+          if (/дн|после обеда/.test(time)) return "День";
           if (/веч|ноч/.test(time)) return "Вечер";
           return "";
         };
