@@ -502,23 +502,35 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 }
 
 
-/* Three-month shift overview */
+/* Three-month shift overview: readable status labels and theme-aware contrast */
 .multi-month-head{display:grid;gap:4px;margin:18px 0 10px}
 .multi-month-head strong{font:700 14px Manrope,sans-serif;color:var(--ink)}
 .multi-month-head small{font-size:10px;color:var(--muted);line-height:1.45}
 .multi-month{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:20px}
+.mini-calendar-legend{display:flex;flex-wrap:wrap;gap:7px 12px;margin:0 0 10px;padding:10px 11px;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+.mini-calendar-legend span{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:9px;line-height:1.3}
+.mini-calendar-legend b{color:var(--ink);font-weight:800}
+.mini-calendar-legend i{width:9px;height:9px;flex:0 0 9px;border-radius:3px}
+.mini-key-off i{background:#4f9568}.mini-key-work i{background:#8b91a8}.mini-key-vacation i{background:#9876c7}.mini-key-custom i{background:#c18457}
 .mini-month{min-width:0;padding:11px 9px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
-.mini-month-title{margin-bottom:9px;color:var(--deep);font:700 11px Manrope,sans-serif;text-transform:capitalize;text-align:center}
+.mini-month-title{margin-bottom:9px;color:var(--ink);font:700 11px Manrope,sans-serif;text-transform:capitalize;text-align:center}
 .mini-month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
 .mini-weekday{display:grid;place-items:center;height:17px;color:var(--muted);font-size:8px;font-weight:700}
-.mini-day-spacer{height:24px}
-.mini-day{display:grid;place-items:center;min-width:0;height:24px;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--ink);font:600 9px Manrope,sans-serif}
-.mini-day.offday{background:#e6eee5;color:#486752}
-.mini-day.workday{background:#f2f2ed;color:#858b82}
-.mini-day.vacationday{background:#e9e4f4;color:#6e5b91}
-.mini-day.customday{background:#f4e7df;color:#9b6955}
-.mini-day.today{border-color:var(--deep);font-weight:800}
-.mini-day.selected{outline:2px solid var(--accent);outline-offset:0;z-index:1}
+.mini-day-spacer{height:30px}
+.mini-day{display:grid;grid-template-rows:1fr auto;align-content:center;justify-items:center;gap:1px;min-width:0;height:30px;padding:2px 0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--ink);font:700 9px Manrope,sans-serif}
+.mini-day-number{line-height:1}
+.mini-day small{font:800 6px/1 Manrope,sans-serif;letter-spacing:-.03em;opacity:1}
+.mini-day.offday{background:#dcefe1;color:#245d38;border-color:#b9ddc3}
+.mini-day.workday{background:#e5e7ef;color:#3e4867;border-color:#cbd0df}
+.mini-day.vacationday{background:#eee5fa;color:#62458d;border-color:#d9c9f0}
+.mini-day.customday{background:#f7e8dc;color:#85512e;border-color:#edcfb5}
+:root[data-theme="dark"] .mini-day.offday{background:#28543a;color:#e1f7e7;border-color:#467b57}
+:root[data-theme="dark"] .mini-day.workday{background:#41465f;color:#e5e8ff;border-color:#646c91}
+:root[data-theme="dark"] .mini-day.vacationday{background:#594476;color:#f0e4ff;border-color:#8065a6}
+:root[data-theme="dark"] .mini-day.customday{background:#68472f;color:#ffe9d4;border-color:#986b48}
+:root[data-theme="dark"] .mini-calendar-legend{background:var(--paper)}
+.mini-day.today{border-width:2px;border-color:var(--accent);font-weight:900}
+.mini-day.selected{outline:2px solid var(--accent);outline-offset:1px;z-index:1}
 .mini-day:active{transform:scale(.92)}
 @media(max-width:520px){
  .multi-month{gap:6px}
@@ -526,16 +538,18 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .mini-month-title{font-size:9px;margin-bottom:7px}
  .mini-month-grid{gap:2px}
  .mini-weekday{font-size:7px;height:15px}
- .mini-day-spacer{height:21px}
- .mini-day{height:21px;font-size:8px;border-radius:5px}
+ .mini-day-spacer{height:26px}
+ .mini-day{height:26px;font-size:8px;border-radius:5px}
+ .mini-day small{font-size:5px}
+ .mini-calendar-legend{gap:6px 9px;padding:8px}
+ .mini-calendar-legend span{font-size:8px}
 }
 @media(max-width:370px){
  .multi-month{gap:4px}
  .mini-month{padding:7px 3px}
- .mini-day{height:19px;font-size:7px}
+ .mini-day{height:24px;font-size:7px}
+ .mini-day small{font-size:5px}
 }
-
-
 /* Upcoming consecutive days off */
 .free-windows{margin:0 0 22px;padding:13px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .free-windows-title{display:grid;gap:4px;margin-bottom:10px}
