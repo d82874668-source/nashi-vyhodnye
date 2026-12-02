@@ -75,12 +75,31 @@ function onboarding(joinCode){overlay('<span class="eyebrow">НАЧНЁМ С П�
 function renderNext(){if(!state.pair)return;const off=nextOff();$('#nextDayTitle').textContent=off.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});$('#nextDayText').textContent=sameDay(off,today())?'Сегодня у вас выходной. Самое время придумать что-нибудь приятное.':'До совместного выходного можно спокойно подготовить планы.'}
 function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const start=parse(cycleStart());const diff=Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
-async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=42')}
+async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=120')}
 function renderCalendarPlans(){
  const host=$('#calendarDayPlans');if(!host)return;
  const day=iso(state.selected),items=state.plans.filter(p=>p.day===day);
  if(!items.length){host.innerHTML='<div class="calendar-plans-empty"><span>На этот день общих планов пока нет</span><button type="button" class="calendar-add-plan" data-calendar-add>+ Добавить план</button></div>';return}
  host.innerHTML='<div class="calendar-plans-title">Планы на этот день <span>'+items.length+'</span></div>'+items.map(p=>{const votes=p.votes||[],mine=votes.some(x=>String(x)===String(state.me?.tg_id)),confirmed=votes.length>=2;return '<article class="calendar-plan-item"><div><strong>'+esc(p.title)+'</strong><small>'+(confirmed?'Подтверждён вами обоими':votes.length?'Ждёт решения второго':'Ждёт вашего выбора')+'</small></div><button type="button" class="calendar-plan-vote '+(mine?'is-voted':'')+'" data-calendar-vote="'+p.id+'">'+(mine?'Выбрано ✓':'Выбрать')+'</button></article>'}).join('')+'<button type="button" class="calendar-add-plan" data-calendar-add>+ Добавить ещё план</button>';
+}
+function renderMultiMonth(){
+ const host=$('#multiMonth');if(!host)return;host.innerHTML='';
+ const base=new Date(state.month.getFullYear(),state.month.getMonth(),1),weekdays=['П','В','С','Ч','П','С','В'];
+ for(let offset=0;offset<3;offset++){
+  const month=new Date(base.getFullYear(),base.getMonth()+offset,1),year=month.getFullYear(),m=month.getMonth(),total=new Date(year,m+1,0).getDate(),pad=(month.getDay()+6)%7;
+  const card=document.createElement('section');card.className='mini-month';
+  const head=document.createElement('div');head.className='mini-month-title';head.textContent=month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});card.append(head);
+  const grid=document.createElement('div');grid.className='mini-month-grid';
+  weekdays.forEach(w=>{const el=document.createElement('span');el.className='mini-weekday';el.textContent=w;grid.append(el)});
+  for(let p=0;p<pad;p++){const spacer=document.createElement('span');spacer.className='mini-day-spacer';grid.append(spacer)}
+  for(let n=1;n<=total;n++){
+   const d=new Date(year,m,n),status=typeOf(d),b=document.createElement('button');b.type='button';
+   b.className='mini-day '+(status==='rest'?'offday':status==='work'?'workday':status==='vacation'?'vacationday':'customday')+(sameDay(d,today())?' today':'')+(sameDay(d,state.selected)?' selected':'');
+   b.textContent=n;b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+' — '+(status==='rest'?'выходной':status==='work'?'смена':status==='vacation'?'отпуск':'по графику'));
+   b.dataset.overviewDay=iso(d);grid.append(b);
+  }
+  card.append(grid);host.append(card);
+ }
 }
 function renderCalendar(){
  const y=state.month.getFullYear(),m=state.month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,total=new Date(y,m+1,0).getDate();
@@ -105,9 +124,11 @@ function renderCalendar(){
  $('#selectedDayActions').innerHTML=[['work','Смена'],['rest','Выходной'],['vacation','Отпуск'],['reset','По циклу']].map(([kind,label])=>'<button type="button" class="calendar-action '+((kind==='reset'?!saved:t===kind)?'active':'')+'" data-calendar-kind="'+kind+'" '+((kind==='reset'&&!saved)?'disabled':'')+'>'+label+'</button>').join('');
  $('#todayMonth')?.classList.toggle('is-current-month',y===today().getFullYear()&&m===today().getMonth());
  renderCalendarPlans();
+ renderMultiMonth();
 }
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
-$('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);$('#todayMonth').onclick=async()=>{state.month=new Date(today().getFullYear(),today().getMonth(),1);state.selected=today();try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}};
+$('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
+$('#multiMonth').addEventListener('click',async e=>{const b=e.target.closest('[data-overview-day]');if(!b)return;const d=parse(b.dataset.overviewDay);state.month=new Date(d.getFullYear(),d.getMonth(),1);state.selected=d;try{await loadCalendar();renderCalendar()}catch(err){toast(err.message)}});$('#todayMonth').onclick=async()=>{state.month=new Date(today().getFullYear(),today().getMonth(),1);state.selected=today();try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}};
 $('#calendarDayPlans').addEventListener('click',async e=>{
  const add=e.target.closest('[data-calendar-add]');if(add){openPlanForm('',iso(state.selected));return}
  const vote=e.target.closest('[data-calendar-vote]');if(!vote)return;setBusy(vote,true);
