@@ -1780,6 +1780,114 @@ async function importantDateReminders(env: Env) {
   }
 }
 
+
+function decodeXmlText(value: string): string {
+  return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g," ").trim();
+}
+async function morningGroupDigest(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_morning_digest_state (
+    chat_id TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+    locked_until INTEGER NOT NULL DEFAULT 0, sent_at TEXT, PRIMARY KEY(chat_id,day)
+  )`).run();
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
+  const day=part("year")+"-"+part("month")+"-"+part("day");
+  const hour=Number(part("hour")), minute=Number(part("minute"));
+  if(hour!==8 || minute>10) return;
+  const chats:any[]=(await env.DB.prepare(`SELECT cc.chat_id,cc.pair_id,p.city,p.lat,p.lon
+    FROM couple_chats cc JOIN pairs p ON p.id=cc.pair_id`).all()).results;
+  const weekdayNames=["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+  const dateObj=new Date(day+"T12:00:00+04:00");
+  const weekday=weekdayNames[dateObj.getDay()];
+  const dateLabel=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",day:"numeric",month:"long",year:"numeric"}).format(dateObj);
+  for(const chat of chats){
+    const chatId=String(chat.chat_id), pairId=Number(chat.pair_id), lease= Math.floor(Date.now()/1000)+180;
+    const claim=await env.DB.prepare(`INSERT INTO group_morning_digest_state(chat_id,day,status,locked_until)
+      VALUES(?,?,'pending',?) ON CONFLICT(chat_id,day) DO UPDATE SET locked_until=excluded.locked_until
+      WHERE group_morning_digest_state.status!='sent' AND group_morning_digest_state.locked_until<?`)
+      .bind(chatId,day,lease,Math.floor(Date.now()/1000)).run();
+    if(!claim.meta.changes) continue;
+    try {
+      const sections:string[]=[];
+      sections.push("☀️ ДОБРОЕ УТРО!\n"+weekday[0].toUpperCase()+weekday.slice(1)+", "+dateLabel+"\n📍 "+String(chat.city||"Город не указан"));
+      if(chat.lat!=null&&chat.lon!=null){
+        try{
+          const w=await weather(Number(chat.lat),Number(chat.lon)), d=w.daily, index=(d.time||[]).indexOf(day);
+          if(index>=0){
+            const current=w.current||{};
+            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(Number(current.apparent_temperature))+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(Number(d.temperature_2m_min[index]))+"…"+Math.round(Number(d.temperature_2m_max[index]))+"°C. Осадки: "+Number(d.precipitation_probability_max?.[index]??0)+"%. Ветер до "+Math.round(Number(d.wind_speed_10m_max?.[index]??0))+" км/ч.\n"+(Number(d.precipitation_probability_max?.[index]??0)>=50?"☔ Лучше взять зонт и предусмотреть помещение.":Number(d.wind_speed_10m_max?.[index]??0)>=30?"💨 На улице может быть ветрено — выбирайте одежду по погоде.":"👟 Хорошего дня для прогулки, если остальные условия подходят."));
+          } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
+        }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
+      } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
+      // National public holidays for the pair's country (Azerbaijan for the current project location).
+      try{
+        const year=Number(day.slice(0,4));
+        const r=await fetch("https://date.nager.at/api/v3/PublicHolidays/"+year+"/AZ",{headers:{Accept:"application/json"},signal:AbortSignal.timeout(6500)});
+        if(r.ok){
+          const rows:any[]=await r.json() as any[];
+          const todayRows=rows.filter(x=>x.date===day);
+          if(todayRows.length) sections.push("🇦🇿 ПРАЗДНИКИ В АЗЕРБАЙДЖАНЕ\n"+todayRows.map(x=>"• "+String(x.localName||x.name)).join("\n"));
+        }
+      }catch(error){console.warn("Azerbaijan holiday feed unavailable",error);}
+      const globalDays:Record<string,string> = {
+        "01-01":"🎆 Новый год — международный календарный праздник",
+        "02-14":"💝 День святого Валентина",
+        "03-08":"🌷 Международный женский день",
+        "03-20":"🌍 Международный день счастья (рядом с датой весеннего равноденствия)",
+        "04-22":"🌱 Международный день Матери-Земли",
+        "05-01":"🧰 Международный день труда",
+        "06-05":"🌿 Всемирный день окружающей среды",
+        "06-21":"☀️ Международный день йоги",
+        "09-21":"🕊️ Международный день мира",
+        "10-31":"🎃 Хэллоуин — популярная международная культурная дата",
+        "11-20":"🧒 Всемирный день ребёнка",
+        "12-03":"♿ Международный день людей с инвалидностью",
+        "12-10":"⚖️ День прав человека",
+        "12-25":"🎄 Рождество Христово (отмечается многими христианскими общинами)",
+        "12-31":"✨ Канун Нового года"
+      };
+      const globalHoliday=globalDays[day.slice(5)];
+      if(globalHoliday) sections.push("🌍 МЕЖДУНАРОДНЫЕ ДАТЫ\n"+globalHoliday);
+      const events:any[]=(await env.DB.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date").bind(pairId).all()).results;
+      const own:string[]=[];
+      for(const event of events){
+        const original=String(event.event_date||"");
+        const occurs=Number(event.repeat_yearly)===1 ? original.slice(5)===day.slice(5) : original===day;
+        if(occurs) own.push("🎉 Сегодня: "+String(event.title));
+        const tomorrow=new Date(dateObj.getTime()+86400000).toISOString().slice(0,10);
+        const tomorrowOccurs=Number(event.repeat_yearly)===1 ? original.slice(5)===tomorrow.slice(5) : original===tomorrow;
+        if(tomorrowOccurs) own.push("⏰ Завтра: "+String(event.title));
+      }
+      if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
+      // Pull a small, city-focused Google News RSS digest; link each headline to its source.
+      try{
+        const query=encodeURIComponent('"'+String(chat.city||"Азербайджан")+'"');
+        const url="https://news.google.com/rss/search?q="+query+"&hl=ru&gl=AZ&ceid=AZ:ru";
+        const r=await fetch(url,{headers:{Accept:"application/rss+xml, application/xml"},signal:AbortSignal.timeout(6500)});
+        if(r.ok){
+          const xml=await r.text(), items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0,4);
+          const headlines=items.map(match=>{
+            const block=match[1], title=decodeXmlText((block.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||"");
+            const link=decodeXmlText((block.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||"");
+            const source=decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)||[])[1]||"");
+            return title&&link?"• "+title+(source?" — "+source:"")+"\n"+link:"";
+          }).filter(Boolean);
+          if(headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n"+headlines.join("\n"));
+          else sections.push("📰 НОВОСТИ\nПока нет подходящих свежих заголовков по вашему городу.");
+        }else sections.push("📰 НОВОСТИ\nЛента новостей временно недоступна.");
+      }catch{sections.push("📰 НОВОСТИ\nЛента новостей временно недоступна.");}
+      sections.push("💛 Пусть день будет хорошим! Если планируете прогулку — загляните в меню /menu.");
+      const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"));
+      if(sent) await env.DB.prepare("UPDATE group_morning_digest_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE chat_id=? AND day=?").bind(chatId,day).run();
+      else await env.DB.prepare("DELETE FROM group_morning_digest_state WHERE chat_id=? AND day=?").bind(chatId,day).run();
+    }catch(error){
+      console.error("Group morning digest failed",chatId,error);
+      await env.DB.prepare("DELETE FROM group_morning_digest_state WHERE chat_id=? AND day=?").bind(chatId,day).run();
+    }
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -1810,6 +1918,9 @@ export default {
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
       const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
       // Retry the daily reminder window for ten minutes; delivery state prevents duplicate sends.
+      if (hour === "08" && Number(minute) >= 0 && Number(minute) <= 10) {
+        try { await morningGroupDigest(env); } catch (error) { console.error("Group morning digest failed",error); }
+      }
       if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await reminders(env); } catch (error) { console.error("Daily reminders failed",error); }
       }
