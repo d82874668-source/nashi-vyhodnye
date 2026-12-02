@@ -299,8 +299,14 @@ let memoriesRequestId=0;
 async function loadMemories(){const requestId=++memoriesRequestId;try{const items=await api('/memories');if(requestId!==memoriesRequestId)return;state.memories=items;renderVisited()}catch(e){if(requestId===memoriesRequestId)console.warn(e)}}
 function daysUntilEvent(event){
  const now=new Date(),todayDate=new Date(now.getFullYear(),now.getMonth(),now.getDate());
- let target=parse(event.event_date);
- if(event.repeat_yearly){target=new Date(todayDate.getFullYear(),target.getMonth(),target.getDate());if(target<todayDate)target.setFullYear(target.getFullYear()+1)}
+ const source=parse(event.event_date);
+ let target=source;
+ if(event.repeat_yearly){
+  const month=source.getMonth(),day=source.getDate();
+  const makeTarget=year=>new Date(year,month,Math.min(day,new Date(year,month+1,0).getDate()));
+  target=makeTarget(todayDate.getFullYear());
+  if(target<todayDate)target=makeTarget(todayDate.getFullYear()+1);
+ }
  return Math.round((target-todayDate)/86400000);
 }
 function renderImportantDates(){
@@ -314,11 +320,18 @@ function renderImportantDates(){
 }
 function renderPolls(){
  const host=$('#pollsList');if(!host)return;const items=state.polls||[],mine=String(state.me?.tg_id||'');
- host.innerHTML=items.length?items.map(p=>{const votes=p.votes||[],myVote=votes.find(v=>String(v.tg_id)===mine);return '<article class="couple-poll"><div class="poll-heading"><strong>'+esc(p.question)+'</strong><button class="quiet-btn" data-poll-delete="'+p.id+'">Закрыть</button></div><div class="poll-options">'+(p.options||[]).map((opt,i)=>{const count=votes.filter(v=>Number(v.option_index)===i).length;return '<button type="button" class="poll-option '+(myVote&&Number(myVote.option_index)===i?'chosen':'')+'" aria-label="'+esc('Голосовать: '+p.question+' — '+opt)+'" aria-pressed="'+String(!!(myVote&&Number(myVote.option_index)===i))+'" data-poll-vote="'+p.id+'" data-option="'+i+'"><span>'+esc(opt)+'</span><b>'+count+'</b></button>'}).join('')+'</div><small class="poll-footnote">'+(myVote?'Ваш выбор сохранён. Его можно изменить.':'Выберите вариант — второй участник сможет проголосовать независимо.')+' · '+votes.length+' голос(а)</small></article>'}).join(''):'<div class="empty-state">Создайте первый опрос: куда поехать, что посмотреть или как провести вечер.</div>';
+ host.innerHTML=items.length?items.map(p=>{
+  const votes=p.votes||[],total=votes.length,myVote=votes.find(v=>String(v.tg_id)===mine);
+  const voteLabel=total%10===1&&total%100!==11?'голос':total%10>=2&&total%10<=4&&(total%100<12||total%100>14)?'голоса':'голосов';
+  return '<article class="couple-poll"><div class="poll-heading"><strong>'+esc(p.question)+'</strong><button type="button" class="quiet-btn" data-poll-delete="'+p.id+'">Закрыть</button></div><div class="poll-options">'+(p.options||[]).map((opt,i)=>{
+   const count=votes.filter(v=>Number(v.option_index)===i).length,percent=total?Math.round(count/total*100):0,chosen=!!(myVote&&Number(myVote.option_index)===i);
+   return '<button type="button" class="poll-option '+(chosen?'chosen':'')+'" aria-label="'+esc('Голосовать: '+p.question+' — '+opt+'. Голосов: '+count+' из '+total)+'" aria-pressed="'+String(chosen)+'" data-poll-vote="'+p.id+'" data-option="'+i+'"><span class="poll-option-result"><span>'+esc(opt)+'</span><i aria-hidden="true"><b style="width:'+percent+'%"></b></i></span><strong class="poll-option-count">'+count+' <small>'+percent+'%</small></strong></button>';
+  }).join('')+'</div><small class="poll-footnote">'+(myVote?'Ваш выбор сохранён. Его можно изменить.':'Выберите вариант — второй участник сможет проголосовать независимо.')+' · '+total+' '+voteLabel+'</small></article>';
+ }).join(''):'<div class="empty-state">Создайте первый опрос: куда поехать, что посмотреть или как провести вечер.</div>';
 }
 function renderChecklist(){
- const host=$('#checklistList');if(!host)return;const items=state.checklist||[],done=items.filter(x=>x.completed).length;
- host.innerHTML=items.length?'<div class="checklist-progress"><span>'+done+' из '+items.length+' готово</span><div role="progressbar" aria-label="Готовность списка сборов" aria-valuemin="0" aria-valuemax="'+items.length+'" aria-valuenow="'+done+'"><i style="width:'+(done/items.length*100)+'%"></i></div></div>'+items.map(x=>'<div class="checklist-item '+(x.completed?'done':'')+'"><label><input type="checkbox" data-checklist-toggle="'+x.id+'" aria-label="'+esc((x.completed?'Снять отметку: ':'Отметить как готовое: ')+x.title)+'" '+(x.completed?'checked':'')+'><span>'+esc(x.title)+'</span></label><button type="button" class="quiet-btn" data-checklist-delete="'+x.id+'" aria-label="Удалить пункт: '+esc(x.title)+'">×</button></div>').join(''):'<div class="empty-state">Добавьте первые вещи или дела, которые нужно подготовить к поездке.</div>';
+ const host=$('#checklistList');if(!host)return;const items=[...(state.checklist||[])].sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)),done=items.filter(x=>x.completed).length,total=items.length;
+ host.innerHTML=total?'<div class="checklist-progress"><span>'+done+' из '+total+' готово</span><div role="progressbar" aria-label="Готовность списка сборов" aria-valuemin="0" aria-valuemax="'+total+'" aria-valuenow="'+done+'"><i style="width:'+(done/total*100)+'%"></i></div></div>'+items.map(x=>'<div class="checklist-item '+(x.completed?'done':'')+'"><label><input type="checkbox" data-checklist-toggle="'+x.id+'" aria-label="'+esc((x.completed?'Снять отметку: ':'Отметить как готовое: ')+x.title)+'" '+(x.completed?'checked':'')+'><span>'+esc(x.title)+'</span></label><button type="button" class="quiet-btn" data-checklist-delete="'+x.id+'" aria-label="Удалить пункт: '+esc(x.title)+'">×</button></div>').join(''):'<div class="empty-state">Добавьте первые вещи или дела, которые нужно подготовить к поездке.</div>';
 }
 let coupleSpaceRequestId=0;
 async function loadCoupleSpace(){
