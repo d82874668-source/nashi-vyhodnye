@@ -9,9 +9,9 @@ export function extractPlaceReview(text: string): PlaceReviewInput | null {
   const rating = Number(score[1]);
   if (rating < 1 || rating > 10) return null;
 
-  const addressMatch = raw.match(/по адресу\s+(.+?)(?=\s*(?:,?\s*(?:нам|мне|оценка|рейтинг|там|но|потому что)\b)|$)/iu);
+  const addressMatch = raw.match(/по адресу\s+(.+?)(?=\s*(?:,?\s*(?:нам|мне|оценка|рейтинг|там|но|потому что)(?:\s|$))|$)/iu);
   const address = (addressMatch?.[1] || "").replace(/[;,]+$/, "").trim();
-  const cityMatch = raw.match(/\bв\s+([А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+){0,2})/u);
+  const cityMatch = raw.match(/(?:^|[\s,])в\s+([А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ][а-яё-]+){0,2})/u);
   const city = cityMatch?.[1] || "";
 
   let head = raw.slice(0, Math.min(...[addressMatch?.index, cityMatch?.index, score.index].filter((n): n is number => n !== undefined)));
