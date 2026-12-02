@@ -1409,6 +1409,15 @@ async function tgAnswerCallback(env: Env, callbackId: string, text?: string) {
 }
 
 
+function isMovieRecommendationIntent(text:string):boolean {
+  const value=text.toLowerCase().replace(/ё/g,"е").replace(/[!?.,;:]+/g," ").replace(/\\s+/g," ").trim();
+  if(!value) return false;
+  const media="(?:фильм(?:ы|а|ов|е|ом)?|кино|сериал(?:ы|а|ов|е|ом)?|мультфильм(?:ы|а|ов|е|ом)?|movie|movies|series)";
+  const recommendation="(?:посоветуй|порекомендуй|подбери|выбери|найди|что посмотреть|что бы посмотреть|хочу посмотреть|давай посмотрим|включить на вечер|на вечер|для просмотра|кин(?:о|чик)-вечер)";
+  return new RegExp(recommendation+".{0,65}"+media+"|"+media+".{0,65}"+recommendation+"|^(?:давай )?(?:что-нибудь )?(?:посмотрим|кино|фильм|сериал)(?: на вечер)?$").test(value)
+    || /^(?:что посмотреть|посоветуй кино|подбери кино|хочу кино|хочу фильм|хочу сериал|кинoвечер)$/.test(value);
+}
+
 const MOVIE_GENRES = ["Комедия","Драма","Фантастика","Триллер","Детектив","Ужасы","Приключения","Мелодрама","Боевик","Анимация","Любой жанр"];
 const MOVIE_COUNTRIES = ["США","Россия","Южная Корея","Великобритания","Франция","Япония","Турция","Любая страна"];
 async function ensureMoviePickerTable(env: Env) {
@@ -1643,7 +1652,11 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     // Keep a short rolling context from the explicitly linked couple chat.
     // This lets the assistant understand follow-up questions without replying to every message.
     if (text && !text.startsWith("/") && text.length <= 1500) {
-      const messageId = Number(msg.message_id || 0);
+      if (isMovieRecommendationIntent(question)) {
+    await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
+    return true;
+  }
+  const messageId = Number(msg.message_id || 0);
       const saved = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
       if (saved.meta.changes) {
         await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)")
@@ -1663,6 +1676,10 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     ? text.replace(new RegExp("@"+botUsername, "gi"), "")
     : text).trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
+  if (isMovieRecommendationIntent(clean)) {
+    await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
+    return true;
+  }
   const author = String(msg.from.first_name||"").slice(0,80);
   const task = extractGroupTask(clean);
   if(task){
