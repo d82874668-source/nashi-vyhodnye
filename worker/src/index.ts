@@ -184,6 +184,37 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM pairs) pairs,(SELECT COUNT(*) FROM plans) plans").first();
       return json({ config, pair, stats, providers: { openrouter: !!env.OPENROUTER_API_KEY, groq: !!env.GROQ_API_KEY, google: !!env.GOOGLE_OAUTH_TOKEN } });
     }
+    if (m === "GET" && path === "/admin/places") {
+      const q = new URL(req.url).searchParams, term = (q.get("q") || "").trim().slice(0, 80);
+      const rows = term
+        ? (await db.prepare("SELECT * FROM admin_places WHERE name LIKE ? OR city LIKE ? OR category LIKE ? ORDER BY active DESC,updated_at DESC LIMIT 150").bind("%"+term+"%","%"+term+"%","%"+term+"%").all()).results
+        : (await db.prepare("SELECT * FROM admin_places ORDER BY active DESC,updated_at DESC LIMIT 150").all()).results;
+      return json(rows);
+    }
+    if (m === "POST" && path === "/admin/places") {
+      const name = str(body.name, 120, true), category = str(body.category, 40, true), city = str(body.city, 80, true);
+      const lat = num(body.lat), lon = num(body.lon);
+      if (!CATS[category]) throw new HttpErr(400, "Выберите категорию из списка");
+      if (lat == null || lon == null || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new HttpErr(400, "Укажите корректные координаты");
+      const r = await db.prepare("INSERT INTO admin_places(name,category,city,address,lat,lon,description,website,active) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),body.active === false ? 0 : 1).run();
+      return json({ ok: true, id: r.meta.last_row_id });
+    }
+    if (m === "PUT" && (g = path.match(/^\\/admin\\/places\\/(\\d+)$/))) {
+      const id = Number(g[1]), name = str(body.name,120,true), category = str(body.category,40,true), city = str(body.city,80,true);
+      const lat = num(body.lat), lon = num(body.lon);
+      if (!CATS[category]) throw new HttpErr(400, "Выберите категорию из списка");
+      if (lat == null || lon == null || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new HttpErr(400, "Укажите корректные координаты");
+      const r = await db.prepare("UPDATE admin_places SET name=?,category=?,city=?,address=?,lat=?,lon=?,description=?,website=?,active=?,updated_at=datetime('now') WHERE id=?")
+        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),body.active === false ? 0 : 1,id).run();
+      if (!r.meta.changes) throw new HttpErr(404,"Место не найдено");
+      return json({ ok: true });
+    }
+    if (m === "DELETE" && (g = path.match(/^\\/admin\\/places\\/(\\d+)$/))) {
+      const r = await db.prepare("UPDATE admin_places SET active=0,updated_at=datetime('now') WHERE id=?").bind(Number(g[1])).run();
+      if (!r.meta.changes) throw new HttpErr(404,"Место не найдено");
+      return json({ ok: true });
+    }
     if (m === "GET" && path === "/admin/overview") {
       const totals: any = await db.prepare("SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM pairs) pairs,(SELECT COUNT(*) FROM plans) plans,(SELECT COUNT(*) FROM plans WHERE day>=date('now','-30 day')) plans30,(SELECT COUNT(*) FROM admin_search_log WHERE created_at>=datetime('now','-7 day')) searches7,(SELECT COUNT(*) FROM admin_search_log WHERE created_at>=datetime('now','-7 day') AND ok=0) errors7").first();
       const cities: any[] = (await db.prepare("SELECT COALESCE(NULLIF(TRIM(city),''),'Не указан') city,COUNT(*) pairs FROM pairs GROUP BY city ORDER BY pairs DESC,city LIMIT 12").all()).results;
@@ -283,8 +314,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const pair: any = await db.prepare("SELECT city FROM pairs WHERE id=?").bind(pairOf(u)).first();
     try {
       const found = await places(category, c.lat, c.lon);
-      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, count: found.length });
-      return json(found);
+      const curated: any[] = (await db.prepare("SELECT id,name,category,city,address,lat,lon,description,website FROM admin_places WHERE active=1 AND category=? AND lower(city)=lower(?)").bind(category,pair?.city || "").all()).results;
+      const distance = (a:number,b:number,x:number,y:number) => { const rad=(v:number)=>v*Math.PI/180, d1=rad(x-a),d2=rad(y-b),h=Math.sin(d1/2)**2+Math.cos(rad(a))*Math.cos(rad(x))*Math.sin(d2/2)**2; return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)); };
+      const near = curated.filter(p=>distance(c.lat,c.lon,p.lat,p.lon)<=15000).map(p=>({id:p.id,name:p.name,address:p.address||"Адрес не указан",lat:p.lat,lon:p.lon,category:p.category,description:p.description||"",hours:"Нет данных",map:p.website||"https://www.openstreetmap.org/?mlat="+p.lat+"&mlon="+p.lon,source:"curated"}));
+      const names = new Set(near.map(p=>p.name.trim().toLocaleLowerCase("ru")));
+      const merged = [...near,...found.filter(p=>!names.has(p.name.trim().toLocaleLowerCase("ru")))];
+      await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, count: merged.length });
+      return json(merged);
     } catch (e) {
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, ok: false, error: e instanceof Error ? e.message : "Search failed" });
       throw e;
