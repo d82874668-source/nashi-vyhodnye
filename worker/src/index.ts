@@ -67,6 +67,40 @@ function optimizeDayRoute(day: any, origin: any) {
   return { ...day, items: ordered };
 }
 
+type KatyushaPlace = { id:number; title:string; description?:string|null; category:string; latitude:number; longitude:number; image?:string|null; region?:string|null; city?:string|null; address?:string|null; opening_hours?:string|null; website?:string|null; status?:string; verification_status?:string; is_approx?:boolean };
+let katyushaCatalogCache: { expiresAt:number; places:KatyushaPlace[] } | null = null;
+async function loadKatyushaCatalog(): Promise<KatyushaPlace[]> {
+  if (katyushaCatalogCache && katyushaCatalogCache.expiresAt > Date.now()) return katyushaCatalogCache.places;
+  const response = await fetch("https://raw.githubusercontent.com/d82874668-source/katyusha-walks1/main/assets/data/catalog.json", { headers: { "Accept":"application/json" }, signal: AbortSignal.timeout(9000) });
+  if (!response.ok) throw new Error("Katyusha catalog unavailable");
+  const payload = await response.json() as { places?: KatyushaPlace[] };
+  const places = Array.isArray(payload.places) ? payload.places.filter(p => p && p.status !== "inactive" && typeof p.title === "string" && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)) : [];
+  if (!places.length) throw new Error("Katyusha catalog is empty");
+  katyushaCatalogCache = { expiresAt: Date.now() + 10 * 60 * 1000, places };
+  return places;
+}
+function katyushaAppCategory(category: string): string {
+  const c = String(category || "").toLowerCase();
+  if (["spa","bath","thermal"].includes(c)) return "spa";
+  if (["restaurant","cafe","foodcourt"].includes(c)) return c === "foodcourt" ? "restaurant" : c;
+  if (["park","garden","nature","embankment","square","zoo","viewpoint"].includes(c)) return c === "garden" || c === "nature" || c === "embankment" || c === "square" ? "park" : c;
+  if (["museum","attraction","monument","historic","city","cultural_space","theatre"].includes(c)) return c === "theatre" ? "theatre" : c === "museum" ? "museum" : "attraction";
+  if (["gaming","esports","vr","entertainment"].includes(c)) return "pc_club";
+  if (["hookah","lounge"].includes(c)) return "hookah_lounge";
+  if (["nightclub"].includes(c)) return "nightclub";
+  if (["mall","market","shop"].includes(c)) return "shopping_mall";
+  if (["aquapark"].includes(c)) return "aquapark";
+  if (["trips","recreation","resort","sea","boat"].includes(c)) return "adventure_park";
+  return c;
+}
+function cityMatchesCatalog(placeCity: string, pairCity: string): boolean {
+  const norm = (v:string) => v.toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/[.,]/g,"").trim();
+  const a=norm(placeCity), b=norm(pairCity);
+  if (!a || !b) return false;
+  const aliases: Record<string,string[]> = { "баку":["baku"], "екатеринбург":["екб","yekaterinburg"], "санкт-петербург":["спб","петербург","saint petersburg"], "нижний тагил":["nizhny tagil"], "сумгаит":["sumqayit","sumgait","sumgayit"] };
+  return a===b || (aliases[b]||[]).some(x=>a===norm(x)) || (aliases[a]||[]).some(x=>b===norm(x));
+}
+
 async function auth(req: Request, env: Env) {
   const init = req.headers.get("X-Init-Data") || "", dev = req.headers.get("X-Dev-User") || "";
   let u: { id: number; first_name?: string };
