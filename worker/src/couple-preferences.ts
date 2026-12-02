@@ -9,7 +9,7 @@ export function extractCouplePreference(text: string): { kind: PreferenceKind; v
 
   const budget = body.match(/(?:наш|общий|обычный)?\s*бюджет(?:\s+на\s+(?:выходные|свидание|досуг|поход))?\s*(?:—|:|до|около|примерно)?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(манат(?:а|ов)?|azn|₼|руб(?:лей|ля)?|р(?:уб)?\.?|usd|\$|евро|€)/iu)
     || body.match(/(?:на\s+двоих\s+)?до\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(манат(?:а|ов)?|azn|₼|руб(?:лей|ля)?|р(?:уб)?\.?|usd|\$|евро|€)(?:\s+на\s+(?:двоих|вечер|выходные|свидание))?/iu);
-  if (budget) return { kind: "budget", value: budget[0].replace(/^(?:наш|общий|обычный)\s+/iu, "").replace(/\s+/g, " ").trim() };
+  if (budget) return { kind: "budget", value: budget[0].replace(/^(?:наш|общий|обычный)\s+/iu, "").replace(/\s+/g, " ").trim().toLocaleLowerCase("ru") };
 
   const patterns: Array<[PreferenceKind, RegExp]> = [
     ["visited", /^(?:мы\s+)?(?:уже\s+)?(?:были|посещали|ходили|ездили)\s+(?:в|на|к)\s+(.+)$/iu],
