@@ -482,10 +482,38 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const a=normalizePreference(placeName), b=normalizePreference(value);
       return b.length>=3 && (a.includes(b)||b.includes(a));
     });
-    const categoryResults = await Promise.allSettled(cats.slice(0, cfg.criteria.maxCategories).map(cat =>
-      places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)
-    ));
-    let found: any[] = categoryResults.flatMap(result => result.status === "fulfilled" ? result.value.slice(0, cfg.criteria.maxPlaces) : []);
+    const [categoryResults, katyushaCatalog] = await Promise.all([
+      Promise.allSettled(cats.slice(0, cfg.criteria.maxCategories).map(cat =>
+        places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)
+      )),
+      loadKatyushaCatalog().catch(error => { console.warn("Katyusha planner catalog unavailable", error); return []; })
+    ]);
+    const catalogCategoryMap: Record<string,string> = {
+      restaurant:"restaurant", cafe:"cafe", foodcourt:"restaurant",
+      park:"park", garden:"park", nature:"park", embankment:"park", square:"park", zoo:"zoo",
+      museum:"museum", spa:"spa", bath:"bathhouse", thermal:"spa",
+      gaming:"pc_club", esports:"pc_club", vr:"arcade", entertainment:"arcade",
+      hookah:"hookah_lounge", lounge:"hookah_lounge", nightclub:"nightclub",
+      aquapark:"water_park", trips:"adventure_park", recreation:"adventure_park",
+      resort:"adventure_park", sea:"adventure_park", boat:"adventure_park"
+    };
+    const catalogPlaces: any[] = katyushaCatalog.flatMap(place => {
+      if (!cityMatchesCatalog(String(place.city || ""), String(pair.city || ""))) return [];
+      const category = catalogCategoryMap[String(place.category || "").toLowerCase()];
+      if (!category || !CATS[category]) return [];
+      const lat = Number(place.latitude), lon = Number(place.longitude);
+      const distanceKm = haversineKm({ lat: c.lat, lon: c.lon }, { lat, lon });
+      if (distanceKm === null || distanceKm > Math.max(1000, Math.min(50000, Number(cfg.criteria.radius) || 15000)) / 1000) return [];
+      return [{
+        name: place.title, address: place.address || "Адрес не указан", lat, lon, category,
+        hours: place.opening_hours || "Нет данных", fee: null, website: place.website || null,
+        map: place.map_url || `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}`,
+        image_url: place.image || null, description: place.description || "",
+        source: "Каталог Катюши", verification_status: place.verification_status || "unverified",
+        is_approx: !!place.is_approx
+      }];
+    });
+    let found: any[] = [...catalogPlaces, ...categoryResults.flatMap(result => result.status === "fulfilled" ? result.value.slice(0, cfg.criteria.maxPlaces) : [])];
     const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ");
     const seen = new Set(visited.map(normalizePlaceName));
     found = found.filter(x => {
@@ -531,8 +559,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: 0, source: "rules", ok: false, error: "Не найдено проверенных мест" });
       return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     }
-    const ctx = { город: pair.city || "не указан", даты_выходных: scheduledRestDays, дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: lowRated, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы: true, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
-    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\n\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только на даты из дни_для_улицы_по_почасовому_прогнозу. В остальные даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай предпочтения, оценки, бюджет и посещённые места. Не ставь бары и клубы утром или днём.";
+    const ctx = { город: pair.city || "не указан", даты_выходных: scheduledRestDays, дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: lowRated, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы: true, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa: "SPA", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня", water_park: "аквапарк", arcade: "игровой зал" } as Record<string,string>)[x.category] || x.category, hours: x.hours, image_url: x.image_url || null, map: x.map || null, source: x.source || "OpenStreetMap", verification_status: x.verification_status || null, is_approx: !!x.is_approx })) };
+    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\n\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только на даты из дни_для_улицы_по_почасовому_прогнозу. В остальные даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай предпочтения, оценки, бюджет и посещённые места. Если у места есть image_url, оно будет показано в карточке. Предпочитай места со статусом verification_status "verified"; если используешь место с другим статусом или is_approx=true, не называй его проверенным и не утверждай, что координаты точные. Не ставь бары и клубы утром или днём.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: (timeoutMs: number) => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async (timeoutMs) => {
@@ -573,7 +601,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day.date)) continue;
             if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category) && !/вечер/i.test(String(item.time))) continue;
             dayCategories.add(venue.category); globalCategories.add(venue.category);
-            items.push({ time: String(item.time || "В течение дня"), place: venue.name, category: venue.category, reason: String(item.reason || "").slice(0, 180), address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours });
+            items.push({ time: String(item.time || "В течение дня"), place: venue.name, category: venue.category, reason: String(item.reason || "").slice(0, 180), address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
             if (items.length >= 3) break;
           }
           if (items.length) cleanDays.push({ date: day.date, items });
@@ -601,7 +629,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day)) continue;
         if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category)) continue;
         usedFallbackCategories.add(venue.category);
-        items.push({ time: items.length === 0 ? "День" : items.length === 1 ? "После обеда" : "Вечер", place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours });
+        items.push({ time: items.length === 0 ? "День" : items.length === 1 ? "После обеда" : "Вечер", place: venue.name, category: venue.category, reason: "Вариант из найденных мест; перед поездкой проверьте часы работы и условия посещения.", address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap", verification_status: venue.verification_status || null, is_approx: !!venue.is_approx });
       }
       if (items.length) fallbackDays.push(optimizeDayRoute({ date: day, items }, { lat: pair.lat, lon: pair.lon }));
     }
