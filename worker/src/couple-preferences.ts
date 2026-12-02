@@ -105,7 +105,7 @@ export function extractCoupleHistoryEvent(text: string): CoupleHistoryEvent | nu
   ];
   for (const [event, pattern] of patterns) {
     const match = raw.match(pattern);
-    const option = match?.[1]?.trim().replace(/^[«"']|[»"']$/g, "");
+    const option = match?.[1]?.trim().replace(/^[«"']|[»"']$/g, "").replace(/[.,;:!?]+$/g, "").trim();
     const reason = match?.[2]?.trim();
     if (!option || !reason || option.length < 2 || option.length > 120 || reason.length < 3 || reason.length > 240) continue;
     if (/^(?:это|так|всё|все|что-то|ничего)$/iu.test(option)) continue;
