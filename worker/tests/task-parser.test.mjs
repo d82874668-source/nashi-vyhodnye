@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractGroupTask, isTaskIntent } from "../src/task-parser.ts";
-import { extractCoupleHistoryEvent } from "../src/couple-preferences.ts";
+import { extractCoupleHistoryEvent, samePlaceLabel } from "../src/couple-preferences.ts";
 
 const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
@@ -188,4 +188,12 @@ test("remembers why an option was rejected", () => {
 
 test("does not infer a decision reason without an explicit reason", () => {
   assert.equal(extractCoupleHistoryEvent("Мы выбрали Sea Breeze"), null);
+});
+
+
+test("normalizes equivalent place labels without matching ambiguous partial names", () => {
+  assert.equal(samePlaceLabel("Sea Breeze!", "sea breeze"), true);
+  assert.equal(samePlaceLabel("Шумные клубы", "шумный клуб"), true);
+  assert.equal(samePlaceLabel("Клуб", "Клуб на набережной"), false);
+  assert.equal(samePlaceLabel("Sea Breeze", "Sea Breeze Beach"), false);
 });
