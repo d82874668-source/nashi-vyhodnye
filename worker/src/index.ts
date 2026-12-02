@@ -971,8 +971,18 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await tgChatSend(env,msg.chat.id,answer,msg.message_id);
     return true;
   }
-  const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
-  await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
+  // Prevent duplicate AI replies when Telegram retries delivery of the same update.
+  const messageId=Number(msg.message_id||0);
+  const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
+  if(!lock.meta.changes)return true;
+  try {
+    const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
+    await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
+  } catch(error) {
+    await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
+    console.error("Couple group assistant failed",error);
+    await tgChatSend(env,msg.chat.id,"Не получилось ответить из-за временной ошибки. Попробуйте упомянуть меня ещё раз.",msg.message_id);
+  }
   return true;
 }
 
