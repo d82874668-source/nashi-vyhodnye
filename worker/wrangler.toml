@@ -19,4 +19,4 @@ binding = "ASSETS"
 run_worker_first = true
 
 [triggers]
-crons = ["0 5 * * *"]
+crons = ["* * * * *"]
