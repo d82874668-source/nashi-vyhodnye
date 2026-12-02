@@ -54,3 +54,25 @@ test("reflexive infinitive is recognized as a dated task", () => {
 test("task intent detector does not hijack a leisure request", () => {
   assert.equal(isTaskIntent("Куда сходить завтра вечером?"), false);
 });
+
+import { extractCouplePreference } from "../src/couple-preferences.ts";
+
+test("captures liked activities", () => {
+  assert.deepEqual(extractCouplePreference("Мы любим спокойные прогулки"), { kind: "like", value: "спокойные прогулки" });
+});
+
+test("captures disliked activities", () => {
+  assert.deepEqual(extractCouplePreference("Нам не нравится шумные клубы"), { kind: "dislike", value: "шумные клубы" });
+});
+
+test("captures visited places", () => {
+  assert.deepEqual(extractCouplePreference("Мы уже были в Бакинском зоопарке"), { kind: "visited", value: "Бакинском зоопарке" });
+});
+
+test("captures couple budget with currency", () => {
+  assert.deepEqual(extractCouplePreference("Наш бюджет на свидание до 80 манатов"), { kind: "budget", value: "бюджет на свидание до 80 манатов" });
+});
+
+test("captures explicit remember requests", () => {
+  assert.deepEqual(extractCouplePreference("Запомни, что мы любим море"), { kind: "like", value: "море" });
+});
