@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractGroupTask } from "../src/task-parser.ts";
+import { extractGroupTask, isTaskIntent } from "../src/task-parser.ts";
 
 const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
@@ -38,4 +38,19 @@ test("task without a date is left for the assistant", () => {
 
 test("invalid clock time is rejected", () => {
   assert.equal(extractGroupTask("завтра нужно решить вопрос в 25"), null);
+});
+
+test("task without a date is recognized as a task intent", () => {
+  assert.equal(isTaskIntent("Нужно решить вопрос с Рокси"), true);
+  assert.equal(extractGroupTask("Нужно решить вопрос с Рокси"), null);
+});
+
+test("reflexive infinitive is recognized as a dated task", () => {
+  const task = extractGroupTask("послезавтра записаться к врачу");
+  assert.ok(task);
+  assert.equal(task.title, "Записаться к врачу");
+});
+
+test("task intent detector does not hijack a leisure request", () => {
+  assert.equal(isTaskIntent("Куда сходить завтра вечером?"), false);
 });
