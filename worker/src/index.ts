@@ -1214,8 +1214,10 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   }
   await db.prepare("CREATE TABLE IF NOT EXISTS couple_preferences (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,value))").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS couple_preference_signals (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL, value TEXT NOT NULL, created_by INTEGER NOT NULL, author_name TEXT NOT NULL DEFAULT '', hits INTEGER NOT NULL DEFAULT 1, first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_counted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(pair_id,kind,scope,value,created_by))").run();
-  const implicitSignal = extractImplicitCoupleSignal(question);
+  const capturedPreference = extractCouplePreference(question);
+  const implicitSignal = capturedPreference ? null : extractImplicitCoupleSignal(question);
   if (implicitSignal) {
+    const normalizedSignal = implicitSignal.value.replace(/\\s+/g," ").trim().toLocaleLowerCase("ru");
     await db.prepare(`INSERT INTO couple_preference_signals(pair_id,kind,scope,value,created_by,author_name)
       VALUES(?,?,?,?,?,?)
       ON CONFLICT(pair_id,kind,scope,value,created_by) DO UPDATE SET
@@ -1223,10 +1225,9 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
         last_seen=CURRENT_TIMESTAMP,
         last_counted_at=CASE WHEN datetime(last_counted_at)<=datetime('now','-6 hours') THEN CURRENT_TIMESTAMP ELSE last_counted_at END,
         author_name=excluded.author_name`)
-      .bind(pairId,implicitSignal.kind,implicitSignal.scope,implicitSignal.value,tgId,String(userName||"Участник").trim().slice(0,60)).run();
+      .bind(pairId,implicitSignal.kind,implicitSignal.scope,normalizedSignal,tgId,String(userName||"Участник").trim().slice(0,60)).run();
     await db.prepare("DELETE FROM couple_preference_signals WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preference_signals WHERE pair_id=? ORDER BY last_seen DESC,id DESC LIMIT 80)").bind(pairId,pairId).run();
   }
-  const capturedPreference = extractCouplePreference(question);
   if (capturedPreference) {
     if (capturedPreference.kind === "budget") await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND kind='budget'").bind(pairId).run();
     await db.prepare("INSERT OR IGNORE INTO couple_preferences(pair_id,kind,value,created_by) VALUES(?,?,?,?)").bind(pairId,capturedPreference.kind,capturedPreference.value,tgId).run();
