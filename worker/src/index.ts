@@ -1273,8 +1273,25 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   const freeDays = calendarWithPlans.filter((day:any)=>day.status==="rest"&&day.plans.length===0);
   const workDays = calendarWithPlans.filter((day:any)=>day.status==="work");
   const plannedDays = calendarWithPlans.filter((day:any)=>day.plans.length>0);
-  let forecast: any = null, forecastRaw: any = null;
-  if(pair.lat!=null && pair.lon!=null){try{forecastRaw=await weather(Number(pair.lat),Number(pair.lon));forecast=(forecastRaw.daily?.time||[]).slice(0,7).map((day:string,i:number)=>({day,weather:weatherDescription(Number(forecastRaw.daily.weather_code[i])),min:forecastRaw.daily.temperature_2m_min[i],max:forecastRaw.daily.temperature_2m_max[i],rain_probability:forecastRaw.daily.precipitation_probability_max[i]}));}catch{forecast=null;}}
+  let forecast: any = null, forecastRaw: any = null, hourlyForecast: any[] = [];
+  if(pair.lat!=null && pair.lon!=null){
+    try{
+      forecastRaw=await weather(Number(pair.lat),Number(pair.lon));
+      forecast=(forecastRaw.daily?.time||[]).slice(0,7).map((day:string,i:number)=>({
+        day,
+        weather:weatherDescription(Number(forecastRaw.daily.weather_code[i])),
+        min:forecastRaw.daily.temperature_2m_min[i],
+        max:forecastRaw.daily.temperature_2m_max[i],
+        rain_probability:forecastRaw.daily.precipitation_probability_max[i],
+        precipitation_mm:forecastRaw.daily.precipitation_sum?.[i] ?? null,
+        wind_max_kmh:forecastRaw.daily.wind_speed_10m_max?.[i] ?? null,
+        uv_index_max:forecastRaw.daily.uv_index_max?.[i] ?? null
+      }));
+      const hours=forecastRaw.hourly?.time||[];
+      hourlyForecast=hours.map((time:string,i:number)=>({time,temperature:forecastRaw.hourly.temperature_2m?.[i],feels_like:forecastRaw.hourly.apparent_temperature?.[i],rain_probability:forecastRaw.hourly.precipitation_probability?.[i],weather:weatherDescription(Number(forecastRaw.hourly.weather_code?.[i])),wind_kmh:forecastRaw.hourly.wind_speed_10m?.[i]}))
+        .filter((x:any)=>x.time>=today+"T08:00" && x.time<=new Date(Date.now()+7*86400000).toISOString().slice(0,10)+"T23:00" && [8,11,14,17,20,23].includes(Number(String(x.time).slice(11,13))));
+    }catch{forecast=null;hourlyForecast=[];}
+  }
   const nearbyPlaces: any[] = [];
   let placeSearchRadius = 0;
   const isAlternativeFollowup = /^(?:другое|друг(?:ой|ие|ую)\s+вариант(?:ы)?|еще\s+вариант(?:ы)?|ещё\s+вариант(?:ы)?|что-нибудь\s+другое|давай\s+другое|не\s+то|не\s+подходит)[.!?\s]*$/i.test(String(question||"").trim());
@@ -1343,6 +1360,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     work_days: workDays,
     days_with_existing_plans: plannedDays,
     weather_forecast: forecast,
+    weather_by_time_for_outings: hourlyForecast,
     nearby_real_places: nearbyPlaces,
     place_search_radius_m: placeSearchRadius || null,
     upcoming_plans: plans.results, open_reminders: notes.results.map((x:any)=>({...x,due_at:new Date(Number(x.due_at)*1000).toISOString()})),
@@ -1368,6 +1386,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
     "Ты можешь советовать и помогать планировать. Любые слова «выходные», «ближайшие выходные», «суббота-воскресенье» НЕ означают автоматически календарную субботу и воскресенье. Сначала сверяйся с free_days_for_outings и calendar_next_14_days: это реальные свободные даты пары по циклу 2/2, а work_days — рабочие даты. Называй конкретные даты и дни недели только после проверки календаря. Предлагай план только на даты со статусом rest и без уже добавленных планов; не предлагай длительные дневные поездки на work_days. Если свободных дат нет, прямо скажи об этом и предложи уточнить период. Учитывай days_with_existing_plans и не дублируй занятые даты.",
     "Подбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь — помещения, при хорошей погоде — прогулки и открытые места. Проверяй прогноз отдельно для каждой предлагаемой свободной даты; если прогноза на дату нет, так и скажи и не приписывай ей погоду соседнего дня. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Если в данных нет проверенных конкретных мест, предлагай типы занятий, а не вымышленные названия.",
+    "Когда предлагаешь прогулку, поездку или другой выход из дома, обязательно добавляй короткий практичный совет по одежде для каждого подходящего дня: ориентируйся на min/max температуру, feels_like и температуру по часам в weather_by_time_for_outings, вероятность и объём осадков, ветер и UV. Учитывай предполагаемое время выхода; если время не названо, дай совет для дневной прогулки и предупреди о вечернем похолодании при заметной разнице температур. При холоде советуй многослойность, тёплую верхнюю одежду и закрытую обувь; при прохладе/ветре — ветровку или куртку и дополнительный слой; при дожде — дождевик/зонт и непромокаемую обувь; при жаре/сильном солнце — лёгкую дышащую одежду, головной убор, воду и SPF при высоком UV. Не назначай точную одежду по одной только максимальной температуре, не делай гендерных предположений и не превращай совет в длинный список. Указывай, что это ориентир по прогнозу, а не гарантия. Если hourly данных нет, используй только дневные показатели и честно обозначь ограничение.",
+    "Если пользователь прямо спрашивает «что надеть», «как одеться», «нужна ли куртка/зонт» или задаёт вопрос о погоде, отвечай с конкретной рекомендацией по одежде и обуви на выбранный город, дату и время. Если дата/время не указаны, используй ближайший доступный прогноз и уточни, что совет может измениться к вечеру. Не советуй одежду по погоде другого города или по приблизительной геолокации; используй координаты города общего пространства.",
     "Для рекомендаций мест используй nearby_real_places — это реальные результаты поиска поблизости. Не придумывай названия заведений, расстояния, адреса, ссылки, часы работы или цены. Указывай расстояние в километрах только по distance_km, а ссылку — только если map или website присутствует. Учитывай fee только если он явно указан; если цены нет, честно напиши, что её нужно уточнить. Не называй место бюджетным без подтверждённых цен.",
     "Если nearby_real_places пуст, скажи, что поиск не вернул проверяемых мест поблизости, и предложи уточнить радиус или город; не заменяй результаты выдуманными заведениями. Если координат пары нет, попроси указать местоположение в профиле.",
     "Если просят план на ближайшие выходные, назови конкретную свободную дату из календаря и предложи 2–3 подходящих сценария, по возможности с реальными местами из nearby_real_places; объясни, почему они подходят по сменам, планам и погоде. Если не хватает прогноза или свободных дат — прямо скажи и задай один уточняющий вопрос.",
