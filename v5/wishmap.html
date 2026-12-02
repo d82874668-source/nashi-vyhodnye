@@ -273,8 +273,8 @@ document.addEventListener("click",async e=>{
  else if(a==="tog"){open[id]=!open[id];render()}
  else if(a==="saveWish"){const ti=$("#f_t").value.trim();if(!ti)return toast("Напишите название мечты");
   const steps=[];
-  closeSheet();if(await save("wishes",{id:uid(),title:ti,note:$("#f_n").value.trim(),cat:CATS[selC][0]+" "+CATS[selC][1],steps,prog:0,due:$("#f_due").value,img:pend||"",done:false,comments:[],by:me,ts:Date.now()}))toast("Мечта добавлена")}
- else if(a==="saveMem"){const x=$("#f_t").value.trim();if(!x)return toast("Напишите воспоминание");closeSheet();if(await save("memories",{id:uid(),text:x,date:$("#f_d").value,img:pend||"",ic:MIC[selM],author:me,ts:Date.now()}))toast("Воспоминание сохранено")}
+  if(await save("wishes",{id:uid(),title:ti,note:$("#f_n").value.trim(),cat:CATS[selC][0]+" "+CATS[selC][1],steps,prog:0,due:$("#f_due").value,img:pend||"",done:false,comments:[],by:me,ts:Date.now()})){closeSheet();toast("Мечта добавлена")}}
+ else if(a==="saveMem"){const x=$("#f_t").value.trim();if(!x)return toast("Напишите воспоминание");if(await save("memories",{id:uid(),text:x,date:$("#f_d").value,img:pend||"",ic:MIC[selM],author:me,ts:Date.now()})){closeSheet();toast("Воспоминание сохранено")}}
  else if(a==="step"&&w){const n=JSON.parse(JSON.stringify(w));n.steps[+t.dataset.i].d=t.checked;n.done=n.steps.every(s=>s.d);if(await save("wishes",n)&&n.done)hearts()}
  else if(a==="addStep"&&w){const v=$("#ns_"+id).value.trim();if(!v)return;const n=JSON.parse(JSON.stringify(w));(n.steps=n.steps||[]).push({t:v,d:false});n.done=false;await save("wishes",n)}
  else if(a==="done"&&w){const n=JSON.parse(JSON.stringify(w));n.done=!n.done;n.prog=n.done?100:0;if(n.done)(n.steps||[]).forEach(s=>s.d=true);else(n.steps||[]).forEach(s=>s.d=false);if(await save("wishes",n)&&n.done){hearts();toast("Ура! Мечта исполнена")}}
@@ -282,7 +282,7 @@ document.addEventListener("click",async e=>{
  else if(a==="theme")themeSheet();
  else if(a==="setTheme"){applyTheme(t.dataset.v);if($("#ov").classList.contains("on"))themeSheet()}
  else if(a==="edit")editSheet(t.dataset.col,id);
- else if(a==="saveEdit"){const x=S[ec.col].find(z=>z.id===ec.id),v=$("#e_t").value.trim();if(!x||!v)return toast("Заполните поле");const n={...x};if(ec.col==="memories"){n.text=v;n.date=$("#e_d").value}else{n.title=v;n.note=$("#e_n").value.trim();if(ec.col==="wishes")n.due=$("#e_d").value}closeSheet();if(await save(ec.col,n))toast("Сохранено")}
+ else if(a==="saveEdit"){const x=S[ec.col].find(z=>z.id===ec.id),v=$("#e_t").value.trim();if(!x||!v)return toast("Заполните поле");const n={...x};if(ec.col==="memories"){n.text=v;n.date=$("#e_d").value}else{n.title=v;n.note=$("#e_n").value.trim();if(ec.col==="wishes")n.due=$("#e_d").value}if(await save(ec.col,n)){closeSheet();toast("Сохранено")}}
  else if(a==="notif")Notification.requestPermission().then(()=>{toast("Готово");render()});
  else if(a==="inst"){if(dip){dip.prompt();dip=null;render()}}
  else if(a==="auth")authSheet();
@@ -300,7 +300,7 @@ document.addEventListener("click",async e=>{
  else if(a==="share"){const tx=$("#f_m").value;if(navigator.share)navigator.share({text:tx}).catch(()=>{});else{try{navigator.clipboard.writeText(tx);toast("Текст скопирован")}catch(e){toast("Скопируйте текст вручную")}}}
  else if(a==="since")sinceSheet();
  else if(a==="saveSince"){const v=$("#f_since").value;if(!v)return toast("Выберите дату");closeSheet();setMeta({since:v})}
- else if(a==="saveList"){const ti=$("#f_t").value.trim();if(!ti)return toast("Введите название");const o={id:uid(),title:ti,note:$("#f_n").value.trim(),img:pend||"",done:false,by:me,ts:Date.now()};if(lk==="gifts")o.who=$("#f_w").value.trim();closeSheet();if(await save(lk,o))toast("Добавлено")}
+ else if(a==="saveList"){const ti=$("#f_t").value.trim();if(!ti)return toast("Введите название");const o={id:uid(),title:ti,note:$("#f_n").value.trim(),img:pend||"",done:false,by:me,ts:Date.now()};if(lk==="gifts")o.who=$("#f_w").value.trim();if(await save(lk,o)){closeSheet();toast("Добавлено")}}
  else if(a==="tgl"){const c=t.dataset.col,x=S[c].find(z=>z.id===id);if(x){const n={...x,done:!x.done};if(await save(c,n)&&n.done)hearts()}}
  else if(a==="delL")confirmSheet("Запись будет удалена.",()=>del(t.dataset.col,id));
  else if(a==="delW")confirmSheet("Желание и все комментарии к нему будут удалены.",()=>del("wishes",id));
