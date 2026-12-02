@@ -224,3 +224,39 @@ test("builds a compact couple profile without confusing individual and shared pr
   assert.equal(profile.memorable_place_experiences.length, 2);
   assert.equal(profile.decision_reasons[0].reason, "хотелось тишины");
 });
+
+
+test("does not let a one-off shared signal become a stable preference", () => {
+  const profile = buildCoupleProfile({ signals: [
+    { kind: "like", scope: "shared", signal_key: "море", value: "море", author_name: "Алексей", hits: 1 }
+  ]});
+  assert.equal(profile.stable_signals.length, 0);
+});
+
+test("repeated individual preference stays attributed to its author", () => {
+  const profile = buildCoupleProfile({ signals: [
+    { kind: "like", scope: "individual", signal_key: "тихие прогулки", value: "тихие прогулки", author_name: "Алексей", hits: 3 }
+  ]});
+  assert.equal(profile.stable_signals.length, 1);
+  assert.equal(profile.stable_signals[0].scope, "individual");
+  assert.deepEqual(profile.stable_signals[0].authors, ["Алексей"]);
+});
+
+test("individual repetition cannot promote a one-off shared signal into a shared rule", () => {
+  const profile = buildCoupleProfile({ signals: [
+    { kind: "like", scope: "individual", signal_key: "море", value: "море", author_name: "Алексей", hits: 4 },
+    { kind: "like", scope: "shared", signal_key: "море", value: "море", author_name: "Мария", hits: 1 }
+  ]});
+  assert.equal(profile.stable_signals.length, 1);
+  assert.equal(profile.stable_signals[0].scope, "individual");
+  assert.deepEqual(profile.stable_signals[0].authors, ["Алексей"]);
+});
+
+test("keeps conflicting individual preferences visible instead of merging them", () => {
+  const profile = buildCoupleProfile({ signals: [
+    { kind: "like", scope: "individual", signal_key: "шумные клубы", value: "шумные клубы", author_name: "Алексей", hits: 2 },
+    { kind: "dislike", scope: "individual", signal_key: "шумные клубы", value: "шумные клубы", author_name: "Мария", hits: 2 }
+  ]});
+  assert.equal(profile.stable_signals.length, 2);
+  assert.deepEqual(profile.stable_signals.map(x => x.kind).sort(), ["dislike", "like"]);
+});
