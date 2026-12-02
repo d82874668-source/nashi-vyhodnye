@@ -112,6 +112,13 @@
     <div class="couple-feature-head"><div><span class="eyebrow">РЕШАЕМ ВМЕСТЕ</span><h3>Выбираем вдвоём</h3><p>Предложите варианты и проголосуйте независимо друг от друга.</p></div><button class="outline-btn" id="addPoll">+ Опрос</button></div>
     <div id="pollsList" class="couple-list"><div class="empty-state">Загружаем варианты…</div></div>
   </div>
+  <div class="couple-feature" id="tripChecklistPanel">
+    <div class="couple-feature-head"><div><span class="eyebrow">ПЕРЕД ПОЕЗДКОЙ</span><h3>Список сборов</h3><p>Общий чек-лист: отмечайте то, что уже готово.</p></div><button class="outline-btn" id="addChecklistItem">+ Пункт</button></div>
+    <div id="checklistList" class="couple-list"><div class="empty-state">Загружаем список…</div></div>
+  </div>
+</section>
+<section class="section" id="place-reviews-section">
+  <div class="section-head"><div><span class="eyebrow">ВАШИ ВПЕЧАТЛЕНИЯ</span><h2>Оценки мест</h2><p>Сохраняйте отзывы о кафе, ресторанах и других местах. Катюша будет учитывать их в рекомендациях.</p></div><span class="section-number">05</span></div>
   <div class="couple-feature" id="placeReviewsPanel">
     <div class="couple-feature-head"><div><span class="eyebrow">НАШ ОПЫТ</span><h3>Оценки мест</h3><p>Сохраняйте впечатления по шкале от 1 до 10 — Катюша будет учитывать их в рекомендациях.</p></div></div>
     <form id="placeReviewForm" class="modal-form">
@@ -123,10 +130,6 @@
       <button class="primary-btn" type="submit">Сохранить оценку</button><p id="placeReviewFeedback" aria-live="polite"></p>
     </form>
     <div id="placeReviewsList" class="couple-list"><div class="empty-state">Загружаем ваши оценки…</div></div>
-  </div>
-  <div class="couple-feature" id="tripChecklistPanel">
-    <div class="couple-feature-head"><div><span class="eyebrow">ПЕРЕД ПОЕЗДКОЙ</span><h3>Список сборов</h3><p>Общий чек-лист: отмечайте то, что уже готово.</p></div><button class="outline-btn" id="addChecklistItem">+ Пункт</button></div>
-    <div id="checklistList" class="couple-list"><div class="empty-state">Загружаем список…</div></div>
   </div>
 </section>
 <section class="section wishmap-section" id="wishmap-section">
@@ -140,7 +143,7 @@
 <button class="nav-item" data-target="calendar-panel"><span>▦</span>Календарь</button>
 <button class="nav-item" data-target="notes-section"><span>◷</span>Заметки</button>
 <button class="nav-item" data-target="planner"><span>♡</span>План</button>
-<button class="nav-item" data-target="couple-space"><span>♡</span>Наше</button><button class="nav-item" data-target="wishmap-section"><span>✧</span>Желания</button>
+<button class="nav-item" data-target="couple-space"><span>♡</span>Наше</button><button class="nav-item" data-target="place-reviews-section"><span>★</span>Оценки</button><button class="nav-item" data-target="wishmap-section"><span>✧</span>Желания</button>
 </nav>
 </div>
 <script src="/app.js"></script>
