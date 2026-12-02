@@ -1280,12 +1280,33 @@ async function dueNotes(env: Env) {
   }
 }
 
-async function reminders(env: Env) {
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS reminder_log (
+async function sendScheduledReminder(env: Env, pairId: number, tgId: number, day: string, kind: string, message: string): Promise<boolean> {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scheduled_reminder_state (
     pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
-    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY(pair_id,tg_id,day,kind)
+    status TEXT NOT NULL DEFAULT 'pending', locked_until INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT, PRIMARY KEY(pair_id,tg_id,day,kind)
   )`).run();
+  const now = Math.floor(Date.now() / 1000);
+  const claim = await env.DB.prepare(`INSERT INTO scheduled_reminder_state(pair_id,tg_id,day,kind,status,locked_until)
+    VALUES(?,?,?,?,'pending',?)
+    ON CONFLICT(pair_id,tg_id,day,kind) DO UPDATE SET locked_until=excluded.locked_until
+    WHERE scheduled_reminder_state.status!='sent' AND scheduled_reminder_state.locked_until < ?`)
+    .bind(pairId,tgId,day,kind,now+300,now).run();
+  if (!claim.meta.changes) return false;
+  let sent = false;
+  try { sent = await tgSend(env,tgId,message); }
+  catch (error) { console.error("Scheduled reminder send failed",{pair_id:pairId,tg_id:tgId,kind,error}); }
+  if (sent) {
+    await env.DB.prepare("UPDATE scheduled_reminder_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE pair_id=? AND tg_id=? AND day=? AND kind=?")
+      .bind(pairId,tgId,day,kind).run();
+  } else {
+    await env.DB.prepare("UPDATE scheduled_reminder_state SET locked_until=0 WHERE pair_id=? AND tg_id=? AND day=? AND kind=? AND status!='sent'")
+      .bind(pairId,tgId,day,kind).run();
+  }
+  return sent;
+}
+
+async function reminders(env: Env) {
   const pairs: any[] = (await env.DB.prepare("SELECT id,start_date,lat,lon FROM pairs").all()).results, t = todayN();
   for (const p of pairs) {
     const [a, b] = await status(env, p.id, p.start_date, [t, t + 1]);
@@ -1308,17 +1329,13 @@ async function reminders(env: Env) {
     }
     if (!notice) continue;
     for (const u of users) {
-      const lock = await env.DB.prepare("INSERT OR IGNORE INTO reminder_log(pair_id,tg_id,day,kind) VALUES(?,?,?,?)").bind(p.id,u.tg_id,notice.day,notice.kind).run();
-      if (!lock.meta.changes) continue;
-      const sent = await tgSend(env, u.tg_id, notice.text);
-      if (!sent) await env.DB.prepare("DELETE FROM reminder_log WHERE pair_id=? AND tg_id=? AND day=? AND kind=?").bind(p.id,u.tg_id,notice.day,notice.kind).run();
+      await sendScheduledReminder(env,Number(p.id),Number(u.tg_id),notice.day,notice.kind,notice.text);
     }
   }
 }
 
 
 async function importantDateReminders(env: Env) {
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS reminder_log (pair_id INTEGER NOT NULL,tg_id INTEGER NOT NULL,day TEXT NOT NULL,kind TEXT NOT NULL,sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(pair_id,tg_id,day,kind))`).run();
   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
   const today=part("year")+"-"+part("month")+"-"+part("day"), todayNum=Date.UTC(Number(part("year")),Number(part("month"))-1,Number(part("day")));
@@ -1332,11 +1349,8 @@ async function importantDateReminders(env: Env) {
     const users:any[]=(await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=? AND notify=1").bind(event.pair_id).all()).results;
     for(const user of users){
       const kind="important_date_"+event.id;
-      const lock=await env.DB.prepare("INSERT OR IGNORE INTO reminder_log(pair_id,tg_id,day,kind) VALUES(?,?,?,?)").bind(event.pair_id,user.tg_id,target,kind).run();
-      if(!lock.meta.changes)continue;
       const when=diff===0?"сегодня":diff===1?"завтра":"через "+diff+" дн.";
-      const sent=await tgSend(env,user.tg_id,"Важная дата "+when+": "+event.title+". Откройте «Наши выходные», чтобы подготовиться.");
-      if(!sent)await env.DB.prepare("DELETE FROM reminder_log WHERE pair_id=? AND tg_id=? AND day=? AND kind=?").bind(event.pair_id,user.tg_id,target,kind).run();
+      await sendScheduledReminder(env,Number(event.pair_id),Number(user.tg_id),target,kind,"Важная дата "+when+": "+event.title+". Откройте «Наши выходные», чтобы подготовиться.");
     }
   }
 }
@@ -1365,12 +1379,15 @@ export default {
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async()=> {
-      await dueNotes(env);
-      await importantDateReminders(env);
+      // Isolate reminder pipelines: a transient failure in one must not suppress the others.
+      try { await dueNotes(env); } catch (error) { console.error("Due task reminders failed",error); }
+      try { await importantDateReminders(env); } catch (error) { console.error("Important date reminders failed",error); }
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
       const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
-      // Retry the daily reminder window for ten minutes; reminder_log prevents duplicate delivery.
-      if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) await reminders(env);
+      // Retry the daily reminder window for ten minutes; delivery state prevents duplicate sends.
+      if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) {
+        try { await reminders(env); } catch (error) { console.error("Daily reminders failed",error); }
+      }
     })());
   },
 };
