@@ -67,7 +67,7 @@ export function extractImplicitCoupleSignal(text: string): ImplicitPreferenceSig
 export function normalizeImplicitSignalKey(value: string): string {
   const suffixes = [
     "иями","ями","ами","ого","ему","ому","иях","иях","ыми","ими","его","ому",
-    "ее","ые","ое","ая","яя","ую","юю","ым","им","ом","ем","ах","ях","ам","ям",
+    "ее","ые","ое","ая","яя","ую","юю","ый","ий","ой","ым","им","ом","ем","ах","ях","ам","ям",
     "ов","ев","ей","ью","ия","ие","ии","ы","и","а","я","у","ю","е","о"
   ];
   return String(value || "")
