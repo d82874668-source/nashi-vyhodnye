@@ -797,6 +797,8 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   }
   const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(msg.chat.id)).first();
   if (!binding) return false;
+  const member: any = await env.DB.prepare("SELECT tg_id FROM users WHERE tg_id=? AND pair_id=?").bind(Number(msg.from.id),Number(binding.pair_id)).first();
+  if (!member) return false;
   const username = String(env.BOT_USERNAME || "").toLowerCase();
   const mention = !!username && text.toLowerCase().includes("@"+username);
   const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
