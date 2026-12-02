@@ -400,6 +400,24 @@ async function tgSend(env: Env, chat: number, text: string, markup?: unknown): P
 async function webhook(req: Request, env: Env) {
   if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
   const upd: any = await req.json(), msg = upd.message;
+  // One-off reminder delivery test, callable only by configured admins in a private chat.
+  if (msg?.text?.trim().split("@")[0] === "/testreminders" && msg.chat?.type === "private" &&
+      (env.ADMIN_TG_IDS || "").split(",").map(x => x.trim()).includes(String(msg.from?.id))) {
+    const adminId = Number(msg.from.id);
+    const admin: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(adminId).first();
+    if (!admin?.pair_id) {
+      await tgSend(env, msg.chat.id, "Не нашёл вашу пару в базе. Откройте приложение и повторите команду.");
+      return new Response("ok");
+    }
+    const recipients = await env.DB.prepare("SELECT tg_id FROM users WHERE pair_id=? AND notify=1").bind(admin.pair_id).all();
+    const testText = "🔔 Тестовое уведомление от «Наши выходные». Напоминания о выходных подключены.";
+    let sent = 0, failed = 0;
+    for (const recipient of recipients.results as any[]) {
+      if (await tgSend(env, Number(recipient.tg_id), testText)) sent++; else failed++;
+    }
+    await tgSend(env, msg.chat.id, `Проверка завершена. Доставлено: ${sent}. Не доставлено: ${failed}. Получатели — участники пары с включёнными уведомлениями.`);
+    return new Response("ok");
+  }
   if (msg?.text?.startsWith("/start")) {
     const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && /^\w+$/.test(arg) ? `?join=${arg}` : "");
     await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
