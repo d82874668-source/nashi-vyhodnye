@@ -6,6 +6,7 @@ workers_dev = true
 [vars]
 BOT_USERNAME = "KatushaPlansBot"
 WEBAPP_URL = "https://nashi-vyhodnye.d82874668.workers.dev"
+ADMIN_TG_IDS = "654185745,8841165963"
 
 [[d1_databases]]
 binding = "DB"
