@@ -173,7 +173,7 @@ async function status(env: Env, pid: number, start: string, days: number[]) {
 async function api(req: Request, env: Env, path: string): Promise<Response> {
   const u = await auth(req, env), m = req.method, db = env.DB;
   const body: any = m === "GET" || m === "DELETE" ? {} : await req.json().catch(() => ({}));
-  const coords = async () => { const p: any = await db.prepare("SELECT lat,lon FROM pairs WHERE id=?").bind(pairOf(u)).first(); if (p.lat == null) throw new HttpErr(400, "Укажите координаты в профиле"); return p as { lat: number; lon: number }; };
+  const coords = async () => { const p: any = await db.prepare("SELECT lat,lon,city FROM pairs WHERE id=?").bind(pairOf(u)).first(); if (!p) throw new HttpErr(404, "Общее пространство не найдено"); if (p.lat != null && p.lon != null) return p as { lat: number; lon: number }; const city = String(p.city || "").trim().toLocaleLowerCase("ru"); const centers: Record<string,{lat:number;lon:number}> = { "баку": {lat:40.4093,lon:49.8671}, "baku": {lat:40.4093,lon:49.8671} }; const fallback = centers[city]; if (fallback) return fallback; throw new HttpErr(400, "Укажите местоположение в профиле — оно нужно для погоды и поиска мест"); };
   let g: RegExpMatchArray | null;
 
   if (path.startsWith("/admin/")) {
