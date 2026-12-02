@@ -125,19 +125,15 @@ async function places(cat: string, lat: number, lon: number, radius = 15000, lim
   const selectors = CATS[cat].split("|").map(x => x.trim()).filter(Boolean);
   const statements = selectors.map(selector => `nwr${selector}(around:${safeRadius},${lat},${lon});`).join("");
   const q = `[out:json][timeout:20];${selectors.length > 1 ? `(${statements});` : statements}out center ${safeLimit};`;
-  // Try independent Overpass instances. The main public endpoint can throttle or shed load;
-  // Asia-specific mirror improves coverage for Baku. Keep requests sequential and bounded.
+  // Keep discovery bounded: two independent mirrors, short timeout, no long serial retries.
   const endpoints = [
     "https://overpass.private.coffee/api/interpreter",
-    "https://ovp.dresel.systems/api-as/interpreter",
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter"
+    "https://ovp.dresel.systems/api-as/interpreter"
   ];
   let elements: any[] = [];
   const seenElements = new Set<string>();
-  // A small result from one mirror does not mean the search is complete.
-  // Consult another mirror until we have a useful shortlist, then deduplicate OSM objects.
-  const targetCount = Math.min(5, safeLimit);
+  // A small result from one mirror is useful; retry only once to keep the planner responsive.
+  const targetCount = Math.min(3, safeLimit);
   for (const endpoint of endpoints) {
     try {
       const r = await fetch(endpoint, {
@@ -149,7 +145,7 @@ async function places(cat: string, lat: number, lon: number, radius = 15000, lim
           "Referer": "https://nashi-vyhodnye.d82874668.workers.dev/"
         },
         body: new URLSearchParams({ data: q }),
-        signal: AbortSignal.timeout(10000)
+        signal: AbortSignal.timeout(5500)
       });
       if (!r.ok) continue;
       const data = await r.json() as any;
@@ -409,7 +405,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const a=normalizePreference(placeName), b=normalizePreference(value);
       return b.length>=3 && (a.includes(b)||b.includes(a));
     });
-    let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
+    const categoryResults = await Promise.allSettled(cats.slice(0, cfg.criteria.maxCategories).map(cat =>
+      places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)
+    ));
+    let found: any[] = categoryResults.flatMap(result => result.status === "fulfilled" ? result.value.slice(0, cfg.criteria.maxPlaces) : []);
     const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ");
     const seen = new Set(visited.map(normalizePlaceName));
     found = found.filter(x => {
@@ -419,9 +418,14 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       return true;
     });
     // Weather safety first; never turn a poor forecast into an outdoor recommendation.
-    const hasSafeOutdoorSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.rainMm < 1 && h.wind < 35 && h.temperature >= 4 && h.temperature <= 33));
-    const hasWinterSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 50 && h.wind < 35 && h.temperature <= 5));
-    const outdoorCategories = new Set(["park","quad_bikes","horse_riding","ropes_course","adventure_park","theme_park","zoo","karting","paintball","water_park"]);
+    const weatherEligibleDays = restForecast.filter((f: any) => {
+      const safeHours = (f.hours || []).filter((h: any) => (h.rainChance ?? 100) < 40 && (h.rainMm ?? 99) < 0.5 && h.wind < 35 && h.temperature >= 4 && h.temperature <= 33);
+      return safeHours.length >= 3 && (f.rainMm ?? 99) < 1.5 && (f.rainChance ?? 100) < 40 && f.wind < 35;
+    }).map((f: any) => f.day);
+    const hasSafeOutdoorSlot = weatherEligibleDays.length > 0;
+    const hasWinterSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.wind < 35 && h.temperature <= 5));
+    // These categories are outdoor or weather-dependent unless the venue's data explicitly proves otherwise.
+    const outdoorCategories = new Set(["park","quad_bikes","horse_riding","ropes_course","adventure_park","theme_park","zoo","karting","paintball","water_park","mini_golf"]);
     found = found.filter(x => {
       if (outdoorCategories.has(x.category) && !hasSafeOutdoorSlot) return false;
       if (["ski_slope","ski_resort"].includes(x.category) && !hasWinterSlot) return false;
@@ -450,31 +454,60 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: 0, source: "rules", ok: false, error: "Не найдено проверенных мест" });
       return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     }
-    const ctx = { город: pair.city || "не указан", даты_выходных: scheduledRestDays, прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: lowRated, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, избегать_улицы_при_дожде_от_40_процентов_или_ветре_от_35_кмч_или_температуре_ниже_4_или_выше_33: true, если_погода_неподходящая_выбирать_крытые_места: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
-    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. ПЛАНИРУЙ ЦЕЛЫЙ ДЕНЬ, А НЕ СПИСОК ПОХОЖИХ ЗАВЕДЕНИЙ. Погода — обязательный фильтр: перед каждым уличным эпизодом проверь почасовой прогноз именно на это время; при вероятности дождя от 40%, осадках, сильном ветре от 35 км/ч, температуре ниже 4°C или выше 33°C не планируй парк, набережную и долгую прогулку — выбирай крытые варианты. Не ориентируйся только на погоду сейчас или среднесуточный прогноз. Если почасового прогноза нет, честно сообщи, что погоду на часы подтвердить не удалось, и не выдавай уличный план за проверенный. Разнообразие обязательно: максимум ОДНА кофейня/кофе-пауза за весь день; максимум один ресторан, если это не обосновано разными приёмами пищи; не повторяй тип активности и не предлагай несколько заведений одного формата. Собери 3–4 разных этапа дня, если найденных мест достаточно. Если мест недостаточно — лучше меньше пунктов, чем повторы. Учитывай настроение, бюджет и посещённые места. Обязательно учитывай предпочтения_пары и оценки_мест: не предлагай места, совпадающие с «не нравится» или «не предлагать», а также места с оценкой 1–6; при оценках 7–8 учитывай комментарии и добавляй оговорку; места с оценкой 9–10 можно рекомендовать выше. Если пользовательский бюджет не задан в запросе, используй сохранённый бюджет пары. Не показывай в рекомендациях то, что пара уже посещала, кроме явной просьбы вернуться. Разнообразь досуг: компьютерные клубы, катки, лыжи и горнолыжные курорты, квадроциклы, зоопарки, океанариумы, конные прогулки, скалодромы, верёвочные и батутные парки, квесты, лазертаг, парки приключений, музеи, SPA-центры, бани и хамамы, сауны, массажные салоны, бары, пабы, винные бары, ночные клубы, кальянные и пивоварни, а также другие найденные категории. Разделяй спокойный отдых и ночные развлечения: не ставь бар или клуб утром, учитывай время работы и возрастные ограничения. Не предлагай алкогольные заведения как обязательную часть плана и не выдумывай наличие кухни или конкретных услуг. Сезонные активности предлагай только когда они реально уместны: лыжи — при зимних условиях и подтверждённом подходящем месте; квадроциклы и конные прогулки — только при подходящей погоде. Не выдумывай, что в заведении есть услуга, если категория и данные этого не подтверждают. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
+    const ctx = { город: pair.city || "не указан", даты_выходных: scheduledRestDays, дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: lowRated, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
+    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только на даты из дни_для_улицы_по_почасовому_прогнозу. В остальные даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай предпочтения, оценки, бюджет и посещённые места. Не ставь бары и клубы утром или днём.";
     const prompt = JSON.stringify(ctx);
-    const providers: Array<{ name: string; run: () => Promise<string> }> = [];
-    if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
-      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: cfg.ai.openrouterModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(18000) });
+    const providers: Array<{ name: string; run: (timeoutMs: number) => Promise<string> }> = [];
+    if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async (timeoutMs) => {
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: cfg.ai.openrouterModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(timeoutMs) });
       if (!r.ok) throw new Error("OpenRouter HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("OpenRouter returned empty response"); return t;
     }});
-    if (env.GROQ_API_KEY) providers.push({ name: "groq", run: async () => {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: cfg.ai.groqModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(18000) });
+    if (env.GROQ_API_KEY) providers.push({ name: "groq", run: async (timeoutMs) => {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: cfg.ai.groqModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(timeoutMs) });
       if (!r.ok) throw new Error("Groq HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("Groq returned empty response"); return t;
     }});
-    if (env.GOOGLE_OAUTH_TOKEN) providers.push({ name: "google", run: async () => {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cfg.ai.googleModel}:generateContent`, { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: cfg.ai.temperature } }), signal: AbortSignal.timeout(18000) });
+    if (env.GOOGLE_OAUTH_TOKEN) providers.push({ name: "google", run: async (timeoutMs) => {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cfg.ai.googleModel}:generateContent`, { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: cfg.ai.temperature } }), signal: AbortSignal.timeout(timeoutMs) });
       if (!r.ok) throw new Error("Google Gemini HTTP " + r.status);
       const j: any = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join(""); if (!t) throw new Error("Google Gemini returned empty response"); return t;
     }});
     const orderedProviders = cfg.ai.provider === "auto" ? providers : [...providers.filter(p => p.name === cfg.ai.provider), ...providers.filter(p => p.name !== cfg.ai.provider)];
+    const aiDeadline = Date.now() + 17000;
     for (const provider of (cfg.ai.enabled ? orderedProviders : [])) {
+      const remaining = aiDeadline - Date.now();
+      if (remaining < 1200) break;
       try {
-        const text = await provider.run();
+        const raw = await provider.run(Math.min(9000, remaining));
+        let parsed: any;
+        try { parsed = JSON.parse(raw.replace(/^\s*\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`\s*$/, "")); } catch { throw new Error("AI returned invalid plan JSON"); }
+        if (!parsed || !Array.isArray(parsed.days)) throw new Error("AI plan has no days array");
+        const byName = new Map(found.map(x => [normalizePlaceName(x.name), x]));
+        const globalCategories = new Set<string>();
+        const cleanDays: any[] = [];
+        for (const day of parsed.days) {
+          if (!scheduledRestDays.includes(day.date) || !Array.isArray(day.items)) continue;
+          const items: any[] = [], dayCategories = new Set<string>();
+          for (const item of day.items) {
+            const venue = byName.get(normalizePlaceName(item.place));
+            if (!venue || venue.category !== item.category) continue;
+            if (dayCategories.has(venue.category)) continue;
+            if (["cafe","restaurant"].includes(venue.category) && globalCategories.has(venue.category)) continue;
+            if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day.date)) continue;
+            if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category) && !/вечер/i.test(String(item.time))) continue;
+            dayCategories.add(venue.category); globalCategories.add(venue.category);
+            items.push({ time: String(item.time || "В течение дня"), place: venue.name, category: venue.category, reason: String(item.reason || "").slice(0, 180), address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon, hours: venue.hours });
+            if (items.length >= 3) break;
+          }
+          if (items.length) cleanDays.push({ date: day.date, items });
+        }
+        if (!cleanDays.length) throw new Error("AI plan did not contain verifiable places");
+        const text = [String(parsed.summary || "Подборка составлена по прогнозу и доступным местам."), ...cleanDays.map(day =>
+          day.date + "\\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\\n")
+        )].join("\\n\\n");
         await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: provider.name });
-        return json({ source: provider.name, weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), text });
+        return json({ source: provider.name, weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), plan: cleanDays, text });
       } catch (e) {
         await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai_provider", city: pair.city, count: found.length, source: provider.name, ok: false, error: e instanceof Error ? e.message : "AI provider failed" });
         console.warn("AI provider failed:", provider.name, e);
