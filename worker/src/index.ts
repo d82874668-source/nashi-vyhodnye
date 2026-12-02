@@ -1801,7 +1801,7 @@ async function tgEnableInlineUpdates(env: Env): Promise<void> {
   try {
     const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: env.WEBAPP_URL.replace(/\\/$/, "") + "/tg", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "inline_query"], drop_pending_updates: false })
+      body: JSON.stringify({ url: env.WEBAPP_URL.replace(/\/$/, "") + "/tg", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "inline_query"], drop_pending_updates: false })
     });
     if (!response.ok) console.error("Telegram webhook inline update setup failed", response.status, (await response.text()).slice(0, 500));
   } catch (error) { console.error("Telegram webhook inline update setup failed", error); }
