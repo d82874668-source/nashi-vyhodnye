@@ -1167,10 +1167,10 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     catch (error) { await tgSend(env, Number(msg.chat.id), error instanceof Error ? error.message : "Не получилось распознать голосовое. Попробуйте ещё раз."); return true; }
   }
   const messageId = Number(msg.message_id || 0);
+  // Prune old locks before claiming this update, so a cleanup failure cannot strand a fresh lock.
+  await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id), messageId).run();
   if (!lock.meta.changes) return true;
-  // Keep the idempotency table bounded; old Telegram updates cannot be retried indefinitely.
-  await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const task = extractGroupTask(question);
   if (task) {
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(task.dueAt * 1000));
@@ -1380,6 +1380,8 @@ async function importantDateReminders(env: Env) {
   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
   const today=part("year")+"-"+part("month")+"-"+part("day"), todayNum=Date.UTC(Number(part("year")),Number(part("month"))-1,Number(part("day")));
+  // Keep the idempotency table bounded; old calendar occurrences are no longer retryable.
+  await env.DB.prepare("DELETE FROM scheduled_reminder_state WHERE day < date('now','-90 days') AND locked_until < CAST(strftime('%s','now') AS INTEGER)").run();
   const events:any[]=(await env.DB.prepare("SELECT * FROM important_dates").all()).results;
   for(const event of events){
     let target=String(event.event_date||"");
