@@ -6,7 +6,7 @@ document.addEventListener("click",e=>{const toggle=e.target.closest("#themeToggl
 const $=s=>document.querySelector(s);
 const state={month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',presence:[],presenceOpen:false,initData:window.Telegram?.WebApp?.initData||''};
 const cycleStart=()=>state.pair?.start_date||'2026-11-28';
-const wishFrame=document.getElementById('wishmapFrame');if(wishFrame){wishFrame.addEventListener('load',()=>applyAppTheme(document.documentElement.getAttribute('data-theme')||'light'));if(state.initData)wishFrame.src='/wishmap.html?tgInitData='+encodeURIComponent(state.initData)}
+const wishFrame=document.getElementById('wishmapFrame');if(wishFrame)wishFrame.addEventListener('load',()=>applyAppTheme(document.documentElement.getAttribute('data-theme')||'light'));
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const parse=s=>new Date(s+'T12:00:00');
 const sameDay=(a,b)=>iso(a)===iso(b);
