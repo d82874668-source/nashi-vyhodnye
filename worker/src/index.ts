@@ -732,10 +732,11 @@ function extractGroupTask(text: string): {title:string; dueAt:number}|null {
   const target=new Date(Date.UTC(get("year"),get("month")-1,get("day")));
   const rel=raw.match(/\b(сегодня|завтра|послезавтра)\b/i);
   let matched=false;
+  let wd: RegExpMatchArray|null=null;
   if(rel){target.setUTCDate(target.getUTCDate()+(rel[1].toLowerCase()==="завтра"?1:rel[1].toLowerCase()==="послезавтра"?2:0));matched=true;}
   else {
     const days:Record<string,number>={воскресенье:0,воскресенья:0,понедельник:1,понедельника:1,вторник:2,вторника:2,среда:3,среды:3,среду:3,четверг:4,четверга:4,пятница:5,пятницы:5,пятницу:5,суббота:6,субботы:6,субботу:6};
-    const wd=raw.match(/\b(?:в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/i);
+    wd=raw.match(/\b(?:в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/i);
     if(wd){const delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
   }
   if(!matched)return null;
