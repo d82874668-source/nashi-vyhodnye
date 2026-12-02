@@ -88,3 +88,29 @@ export function normalizeImplicitSignalKey(value: string): string {
     })
     .join(" ");
 }
+
+
+export type CoupleHistoryEvent = {
+  event: "chosen" | "rejected" | "liked";
+  option: string;
+  reason: string;
+};
+
+export function extractCoupleHistoryEvent(text: string): CoupleHistoryEvent | null {
+  const raw = String(text || "").trim().replace(/\\s+/g, " ").replace(/[.!?]+$/, "");
+  if (!raw || raw.length > 500) return null;
+  const patterns: Array<[CoupleHistoryEvent["event"], RegExp]> = [
+    ["chosen", /^(?:(?:мы|я)\s+)?(?:в итоге\s+)?(?:выбрали|остановились на|решили пойти в|решили поехать в)\s+(.+?)\s+(?:потому что|так как|ведь|из-за того что)\s+(.+)$/iu],
+    ["rejected", /^(?:(?:мы|я)\s+)?(?:отказались от|не выбрали|вычеркнули|решили не идти в|решили не ехать в)\s+(.+?)\s+(?:потому что|так как|ведь|из-за того что)\s+(.+)$/iu],
+    ["liked", /^(?:(?:нам|мне)\s+)?(?:понравилось|запомнилось|особенно понравилось)\s+(.+?)\s+(?:потому что|так как|из-за того что)\s+(.+)$/iu]
+  ];
+  for (const [event, pattern] of patterns) {
+    const match = raw.match(pattern);
+    const option = match?.[1]?.trim().replace(/^[«"']|[»"']$/g, "");
+    const reason = match?.[2]?.trim();
+    if (!option || !reason || option.length < 2 || option.length > 120 || reason.length < 3 || reason.length > 240) continue;
+    if (/^(?:это|так|всё|все|что-то|ничего)$/iu.test(option)) continue;
+    return { event, option, reason };
+  }
+  return null;
+}
