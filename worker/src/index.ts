@@ -1484,7 +1484,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
         const url=new URL("https://api.kinopoisk.dev/v1.4/movie");
         url.searchParams.set("page","1");url.searchParams.set("limit","10");
         url.searchParams.set("sortField","rating.kp");url.searchParams.set("sortType","-1");
-        url.searchParams.set("notNullFields","rating.kp");url.searchParams.set("notNullFields","name");
+        url.searchParams.append("notNullFields","rating.kp");url.searchParams.append("notNullFields","name");
         url.searchParams.set("type",type);url.searchParams.set("rating.kp","7-10");
         if(genre!=="Любой жанр")url.searchParams.set("genres.name",genre.toLowerCase());
         if(country!=="Любая страна")url.searchParams.set("countries.name",country);
@@ -1778,10 +1778,11 @@ async function webhook(req: Request, env: Env) {
   if (msg?.chat?.type === "private" && /^\/(help|plan|ideas)(?:@\w+)?(?:\s|$)/i.test(String(msg.text || ""))) {
     const command = String(msg.text).trim().split(/[\s@]/)[0].toLowerCase();
     if (command === "/movie") { await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id)); return new Response("ok"); }
+    if (command === "/movie") { await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id)); return new Response("ok"); }
     if (command === "/help") {
       await tgSetMenuButton(env, msg.chat.id);
       await tgSetCommands(env, msg.chat.id);
-      await tgSend(env, msg.chat.id, "Я — ваш помощник по выходным.\n\n• /ideas — предложу идею для совместного отдыха с учётом ваших предпочтений и бюджета.\n• /plan — посмотрю ближайшие планы и помогу придумать программу.\n• /linkchat — подключу общий чат, где можно обращаться ко мне через @KatushaPlansBot.\n\nМожно писать обычным текстом или отправлять короткие голосовые. Задачи с датой и временем я могу сохранить и прислать напоминание.");
+      await tgSend(env, msg.chat.id, "Я — ваш помощник по выходным.\n\n• /ideas — предложу идею для совместного отдыха с учётом ваших предпочтений и бюджета.\n• /movie — подберу фильм или сериал с рейтингом Кинопоиска.\n• /plan — посмотрю ближайшие планы и помогу придумать программу.\n• /linkchat — подключу общий чат, где можно обращаться ко мне через @KatushaPlansBot.\n\nМожно писать обычным текстом или отправлять короткие голосовые. Задачи с датой и временем я могу сохранить и прислать напоминание.");
       return new Response("ok");
     }
     const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from?.id)).first();
