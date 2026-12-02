@@ -1,5 +1,5 @@
 import { extractGroupTask, isTaskIntent } from "./task-parser";
-import { extractCouplePreference, extractImplicitCoupleSignal, normalizeImplicitSignalKey, extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile } from "./couple-preferences";
+import { extractCouplePreference, extractImplicitCoupleSignal, normalizeImplicitSignalKey, extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile, matchesPlaceReference } from "./couple-preferences";
 import { extractPlaceReview } from "./place-review-parser";
 import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
@@ -481,17 +481,16 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       memories: memoryRows.results as any[],
       decisions: decisionRows.results as any[]
     });
+    const visitedPlaces = [
+      ...(memoryRows.results as any[]).map((r:any)=>r.place).filter(Boolean),
+      ...couplePreferences.filter(x=>x.kind==="visited").map(x=>x.value)
+    ].map(String);
     const visited = [
       ...(memoryRows.results as any[]).flatMap((r:any)=>[r.title,r.place].filter(Boolean)),
       ...couplePreferences.filter(x=>x.kind==="visited").map(x=>x.value)
     ];
     const disliked = couplePreferences.filter(x=>x.kind==="dislike"||x.kind==="avoid").map(x=>String(x.value));
     const lowRated = coupleReviews.filter(x=>Number(x.rating)<=6).map(x=>String(x.name));
-    const normalizePreference = (value:unknown) => String(value||"").toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g,"").replace(/\s+/g," ").trim();
-    const matchesPreference = (placeName:string, values:string[]) => values.some(value => {
-      const a=normalizePreference(placeName), b=normalizePreference(value);
-      return b.length>=3 && (a.includes(b)||b.includes(a));
-    });
     const [categoryResults, katyushaCatalog] = await Promise.all([
       Promise.allSettled(cats.slice(0, cfg.criteria.maxCategories).map(cat =>
         places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)
@@ -524,12 +523,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       }];
     });
     let found: any[] = [...catalogPlaces, ...categoryResults.flatMap(result => result.status === "fulfilled" ? result.value.slice(0, cfg.criteria.maxPlaces) : [])];
-    const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\s+/g, " ");
-    const seen = new Set(visited.map(normalizePlaceName));
     found = found.filter(x => {
       const name=String(x.name||"");
-      if (seen.has(normalizePlaceName(name))) return false;
-      if (matchesPreference(name,disliked) || matchesPreference(name,lowRated)) return false;
+      if (matchesPlaceReference(name,visitedPlaces)) return false;
+      if (matchesPlaceReference(name,disliked) || matchesPlaceReference(name,lowRated)) return false;
       return true;
     });
     // Weather safety first; never turn a poor forecast into an outdoor recommendation.
