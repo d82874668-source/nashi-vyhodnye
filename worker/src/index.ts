@@ -482,7 +482,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (amount === null || amount <= 0 || amount > 10000000) throw new HttpErr(400,"Укажите сумму больше нуля");
     const result = await db.prepare("INSERT INTO trip_expenses(pair_id,day,title,category,amount,paid_by) VALUES(?,?,?,?,?,?)").bind(pairOf(u),body.day,title,category,amount,u.tg_id).run();
     const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id,u.tg_id).first();
-    if (mate) await tgSend(env,mate.tg_id,"💳 "+u.name+" добавил(а) расход: "+title+" — "+amount+" "+(await db.prepare("SELECT currency FROM trip_budgets WHERE pair_id=?").bind(pairOf(u)).first<any>())?.currency+" ("+body.day+").");
+    if (mate) { const money: any = await db.prepare("SELECT currency FROM trip_budgets WHERE pair_id=?").bind(pairOf(u)).first(); await tgSend(env,mate.tg_id,"💳 "+u.name+" добавил(а) расход: "+title+" — "+amount+" "+(money?.currency || "AZN")+" ("+body.day+")."); }
     return json({ok:true,id:result.meta.last_row_id});
   }
   if (m === "DELETE" && path.startsWith("/expenses/") && Number.isSafeInteger(Number(path.slice(10))) && Number(path.slice(10)) > 0) {
