@@ -695,3 +695,10 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 
 /* Telegram reminder preference */
 .notify-setting{display:flex;align-items:center;gap:11px;margin:14px 0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}.notify-setting input{width:19px;height:19px;flex:0 0 19px;accent-color:var(--accent)}.notify-setting span{display:grid;gap:3px}.notify-setting strong{font-size:12px;color:var(--ink)}.notify-setting small{font-size:10px;line-height:1.45;color:var(--muted)}
+
+/* Connected memory actions: keep controls usable on narrow screens */
+.memory-entry-bottom{flex-wrap:wrap;justify-content:flex-start}
+.memory-entry-bottom .quiet-btn{margin:0;padding:5px 0;white-space:nowrap}
+#placeReviewsList .important-date-item{flex-wrap:wrap}
+#placeReviewsList .important-date-copy{flex-basis:calc(100% - 56px)}
+#placeReviewsList .quiet-btn{margin:0;padding:5px 2px;white-space:nowrap}
