@@ -171,6 +171,25 @@ export function buildCoupleProfile(input: CoupleProfileInput) {
       last_seen: row.last_seen || null
     }];
   }).slice(0, 10);
+  const conflictGroups = new Map<string, any[]>();
+  for (const signal of stableSignals) {
+    const key = normalizeImplicitSignalKey(String(signal.value || ""));
+    if (!key) continue;
+    const group = conflictGroups.get(key) || [];
+    group.push(signal);
+    conflictGroups.set(key, group);
+  }
+  const preferenceConflicts = [...conflictGroups.values()]
+    .filter(group => group.some(x => x.kind === "like") && group.some(x => x.kind === "dislike"))
+    .map(group => ({
+      topic: group[0].value,
+      positions: group.map(x => ({
+        kind: x.kind,
+        scope: x.scope,
+        authors: x.authors,
+        value: x.value
+      }))
+    })).slice(0, 6);
   const ratedPlaces = reviews.slice(0, 12).filter(row => row.name && Number.isFinite(Number(row.rating))).map(row => ({
     place: String(row.name).slice(0, 100),
     rating: Number(row.rating),
@@ -195,6 +214,7 @@ export function buildCoupleProfile(input: CoupleProfileInput) {
   return {
     explicit_preferences: recentPreferences,
     stable_signals: stableSignals,
+    preference_conflicts: preferenceConflicts,
     current_budget: budgets[0] || null,
     memorable_place_experiences: ratedPlaces.filter(row => row.rating >= 9 || row.rating <= 6).slice(0, 8),
     recent_visits: recentVisits,
