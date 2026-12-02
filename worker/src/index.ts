@@ -270,6 +270,42 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "DELETE" && (g = path.match(/^\/plans\/(\d+)$/))) { await db.prepare("DELETE FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).run(); return json({ ok: true }); }
   if (m === "GET" && path === "/favorites") return json((await db.prepare("SELECT * FROM favorites WHERE pair_id=?").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/favorites") { await db.prepare("INSERT INTO favorites(pair_id,title,category,lat,lon) VALUES(?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), str(body.category, 40), num(body.lat), num(body.lon)).run(); return json({ ok: true }); }
+  // Shared couple's wish map — stored in the existing D1 database, scoped to pair_id.
+  if (path === "/wishmap" || path.startsWith("/wishmap/")) {
+    await db.prepare("CREATE TABLE IF NOT EXISTS wishmap_items (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', category TEXT DEFAULT '', target_date TEXT, image_url TEXT DEFAULT '', progress INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL DEFAULT 0, claimed INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_wishmap_pair_kind ON wishmap_items(pair_id,kind,created_at)").run();
+    const pid = pairOf(u);
+    if (m === "GET" && path === "/wishmap") return json((await db.prepare("SELECT * FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC").bind(pid).all()).results);
+    if (m === "POST" && path === "/wishmap") {
+      const kind = str(body.kind, 20, true);
+      if (!["wish","memory","place","task","reward"].includes(kind)) throw new HttpErr(400, "Неизвестный тип записи");
+      const title = str(body.title, 120, true), description = str(body.description, 1000), category = str(body.category, 60);
+      const target = body.target_date ? (isDay(body.target_date) ? body.target_date : (()=>{throw new HttpErr(400,"Некорректная дата")})()) : null;
+      const image = str(body.image_url, 1000);
+      if (image && !/^https:\/\//i.test(image)) throw new HttpErr(400, "Для изображения нужна ссылка HTTPS");
+      const cost = Math.max(0, Math.min(1000000, Math.round(Number(body.cost) || 0)));
+      const r = await db.prepare("INSERT INTO wishmap_items(pair_id,kind,title,description,category,target_date,image_url,progress,completed,cost,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(pid,kind,title,description,category,target,image,0,0,cost,u.tg_id).run();
+      return json({ok:true,id:r.meta.last_row_id});
+    }
+    if (m === "PUT" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
+      const id = Number(g[1]);
+      if (!(await db.prepare("SELECT 1 x FROM wishmap_items WHERE id=? AND pair_id=?").bind(id,pid).first())) throw new HttpErr(404,"Запись не найдена");
+      const sets: string[] = [], vals: any[] = [];
+      if (body.progress !== undefined) { sets.push("progress=?"); vals.push(Math.max(0,Math.min(100,Math.round(Number(body.progress)||0)))); }
+      if (body.completed !== undefined) { sets.push("completed=?"); vals.push(body.completed?1:0); if(body.completed) { sets.push("progress=100"); } }
+      if (body.claimed !== undefined) { sets.push("claimed=?"); vals.push(body.claimed?1:0); }
+      if (body.title !== undefined) { sets.push("title=?"); vals.push(str(body.title,120,true)); }
+      if (!sets.length) throw new HttpErr(400,"Нет изменений");
+      vals.push(id,pid);
+      await db.prepare("UPDATE wishmap_items SET "+sets.join(",")+" WHERE id=? AND pair_id=?").bind(...vals).run();
+      return json({ok:true});
+    }
+    if (m === "DELETE" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
+      await db.prepare("DELETE FROM wishmap_items WHERE id=? AND pair_id=?").bind(Number(g[1]),pid).run();
+      return json({ok:true});
+    }
+  }
   if (m === "GET" && path === "/memories") return json((await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/memories") {
     const rt = Number(body.rating); if (!isDay(body.day) || !(rt >= 1 && rt <= 5)) throw new HttpErr(400, "Некорректные данные");
