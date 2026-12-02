@@ -797,15 +797,15 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   }
   const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(msg.chat.id)).first();
   if (!binding) return false;
-  const mention = new RegExp("@"+String(env.BOT_USERNAME||"").replace(/[.*+?^\${}()|[\]\\]/g,"\\async function webhook(req: Request, env: Env) {")+"\\b","i").test(text) ||
-    (Array.isArray(msg.entities) && msg.entities.some((e:any)=>e.type==="mention" && text.slice(e.offset,e.offset+e.length).toLowerCase()==="@"+String(env.BOT_USERNAME).toLowerCase()));
-  const repliedToBot = Number(msg.reply_to_message?.from?.id) === Number(env.BOT_ID || 0) || msg.reply_to_message?.from?.username?.toLowerCase()===String(env.BOT_USERNAME).toLowerCase();
+  const username = String(env.BOT_USERNAME || "").toLowerCase();
+  const mention = !!username && text.toLowerCase().includes("@"+username);
+  const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
   if (!mention && !repliedToBot && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Могу подсказать идеи, посмотреть общие планы, календарь, важные даты и напоминания. Пока ничего не меняю без вашего участия.");
     return true;
   }
-  const clean = text.replace(new RegExp("@"+String(env.BOT_USERNAME||"").replace(/[.*+?^\${}()|[\]\\]/g,"\\async function webhook(req: Request, env: Env) {"),"ig"),"").trim().slice(0,1500);
+  const clean = text.split("@"+String(env.BOT_USERNAME || "")).join("").trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
   const author = String(msg.from.first_name||"").slice(0,80);
   const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
