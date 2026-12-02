@@ -317,7 +317,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       if (!r.ok) throw new Error("Google Gemini HTTP " + r.status);
       const j: any = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join(""); if (!t) throw new Error("Google Gemini returned empty response"); return t;
     }});
-    const orderedProviders = cfg.ai.provider === "auto" ? providers : [...providers.filter(p => p.name === cfg.ai.provider), ...providers.filter(p => p.name !== cfg.ai.provider)];\n    for (const provider of (cfg.ai.enabled ? orderedProviders : [])) {
+    const orderedProviders = cfg.ai.provider === "auto" ? providers : [...providers.filter(p => p.name === cfg.ai.provider), ...providers.filter(p => p.name !== cfg.ai.provider)];
+    for (const provider of (cfg.ai.enabled ? orderedProviders : [])) {
       try { const text = await provider.run(); return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text }); }
       catch (e) { console.warn("AI provider failed:", provider.name, e); }
     }
