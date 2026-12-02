@@ -1116,6 +1116,18 @@ async function tgSend(env: Env, chat: number, text: string, markup?: unknown): P
 }
 
 
+async function tgDeleteMessage(env: Env, chat: number, messageId: number): Promise<boolean> {
+  if (!Number.isFinite(messageId) || messageId <= 0) return false;
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/deleteMessage`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chat, message_id: messageId })
+    });
+    const data: any = await r.json();
+    return r.ok && data.ok === true;
+  } catch (error) { console.warn("Telegram menu message deletion failed", error); return false; }
+}
+
 async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number) {
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
@@ -1471,27 +1483,34 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
   await ensureMoviePickerTable(env);
   await tgAnswerCallback(env,String(q.id));
   if(data==="movie:cancel"){
+    await tgDeleteMessage(env,Number(chat.id),Number(q.message?.message_id));
     await env.DB.prepare("DELETE FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).run();
     await tgSend(env,Number(chat.id),"Подбор отменён. Когда захочешь выбрать кино — напиши /movie.");
     return true;
   }
-  if(data==="movie:restart"){await startMoviePicker(env,Number(chat.id),userId);return true;}
+  if(data==="movie:restart"){
+    await tgDeleteMessage(env,Number(chat.id),Number(q.message?.message_id));
+    await startMoviePicker(env,Number(chat.id),userId);return true;
+  }
   const parts=data.split(":"), step=parts[1], value=parts[2]||"";
   const state:any=await env.DB.prepare("SELECT * FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).first();
   if(!state){await startMoviePicker(env,Number(chat.id),userId);return true;}
   if(step==="genre" && state.step==="genre"){
     const index=Number(value); if(!Number.isInteger(index)||!MOVIE_GENRES[index]) return true;
+    await tgDeleteMessage(env,Number(chat.id),Number(q.message?.message_id));
     await env.DB.prepare("UPDATE movie_picker_state SET genre=?,step='country',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(MOVIE_GENRES[index],String(chat.id),userId).run();
     await tgSend(env,Number(chat.id),"2 из 3. Из какой страны фильмы предпочитаешь?",moviePickerKeyboard("country"));
     return true;
   }
   if(step==="country" && state.step==="country"){
     const index=Number(value); if(!Number.isInteger(index)||!MOVIE_COUNTRIES[index]) return true;
+    await tgDeleteMessage(env,Number(chat.id),Number(q.message?.message_id));
     await env.DB.prepare("UPDATE movie_picker_state SET country=?,step='format',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(MOVIE_COUNTRIES[index],String(chat.id),userId).run();
     await tgSend(env,Number(chat.id),"3 из 3. Что выбираем на вечер?",moviePickerKeyboard("format"));
     return true;
   }
   if(step==="format" && state.step==="format" && ["movie","tv-series","any"].includes(value)){
+    await tgDeleteMessage(env,Number(chat.id),Number(q.message?.message_id));
     await env.DB.prepare("UPDATE movie_picker_state SET format=?,step='search',updated_at=CURRENT_TIMESTAMP WHERE chat_id=? AND user_id=?").bind(value,String(chat.id),userId).run();
     if(!env.TMDB_API_KEY && !env.TMDB_READ_ACCESS_TOKEN){
       await env.DB.prepare("DELETE FROM movie_picker_state WHERE chat_id=? AND user_id=?").bind(String(chat.id),userId).run();
@@ -1560,6 +1579,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
   const member: any = await env.DB.prepare("SELECT tg_id,name FROM users WHERE tg_id=? AND pair_id=?").bind(actor, Number(binding.pair_id)).first();
   if (!member) { await tgAnswerCallback(env, String(query.id), "Эта кнопка доступна участникам подключённой пары."); return true; }
   await tgAnswerCallback(env, String(query.id));
+  await tgDeleteMessage(env, Number(chat.id), Number(query.message?.message_id));
   if (data === "gmenu:help") {
     await tgSend(env, Number(chat.id), "Как пользоваться ботом:\n• Нажмите «Подобрать идею» в меню.\n• Чтобы задать свой вопрос, упомяните @"+env.BOT_USERNAME+" или ответьте на сообщение бота.\n• Задачи с датой и временем можно написать обычным текстом — я сохраню их в общие заметки.\n• Полный календарь, настройки и совместное планирование доступны в приложении через кнопку «Открыть приложение».");
     return true;
@@ -1582,7 +1602,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
   try {
     const question = "Предложи одну конкретную интересную идею совместного выходного для нашей пары. Учитывай город, сохранённые предпочтения и бюджет из общего пространства. Ответь кратко, с практическими деталями и без выдуманных адресов или цен.";
     const answer = await chatAssistantReply(env, Number(chat.id), Number(binding.pair_id), actor, String(query.from.first_name || member.name || "Участник").slice(0, 80), question);
-    await tgChatSend(env, Number(chat.id), answer, Number(query.message?.message_id || 0) || undefined);
+    await tgSend(env, Number(chat.id), answer);
   } catch (error) {
     console.error("Group menu idea failed", error);
     await tgSend(env, Number(chat.id), "Не получилось подобрать идею прямо сейчас. Попробуйте ещё раз или задайте вопрос, упомянув бота.");
