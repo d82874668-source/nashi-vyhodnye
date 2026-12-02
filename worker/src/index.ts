@@ -492,8 +492,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           for (const item of day.items) {
             const venue = byName.get(normalizePlaceName(item.place));
             if (!venue || venue.category !== item.category) continue;
-            if (dayCategories.has(venue.category)) continue;
-            if (["cafe","restaurant"].includes(venue.category) && globalCategories.has(venue.category)) continue;
+            if (dayCategories.has(venue.category) || globalCategories.has(venue.category)) continue;
             if (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(day.date)) continue;
             if (["bar","pub","nightclub","wine_bar","hookah_lounge","brewery"].includes(venue.category) && !/вечер/i.test(String(item.time))) continue;
             dayCategories.add(venue.category); globalCategories.add(venue.category);
