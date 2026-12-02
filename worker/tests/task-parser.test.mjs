@@ -289,3 +289,29 @@ test("matches explicitly disliked and poorly rated venue names conservatively", 
   assert.equal(matchesPlaceReference("Ресторан Старый Баку", ["Старый Баку"]), true);
   assert.equal(matchesPlaceReference("Ресторан у моря", ["Ресторан Старый Баку"]), false);
 });
+
+
+test("includes low-rated saved visit memories in planner exclusions", () => {
+  const profile = buildCoupleProfile({
+    reviews: [{ name: "Кафе Старый город", rating: 9, comment: "Хорошо" }],
+    memories: [
+      { place: "Кафе Старый город", rating: 9, comment: "Понравилось" },
+      { place: "Ресторан Уют", rating: 4, comment: "Долго ждали" },
+      { title: "Парк Победы", rating: 6, comment: "Не понравилось" }
+    ]
+  });
+  assert.deepEqual(profile.low_rated_places.map(x => x.place), ["Ресторан Уют", "Парк Победы"]);
+  assert.equal(profile.low_rated_places[0].comment, "Долго ждали");
+});
+
+test("keeps rejected venue reasons and authors attributed", () => {
+  const profile = buildCoupleProfile({
+    decisions: [
+      { event: "rejected", option: "Sea Breeze", reason: "далеко ехать", author_name: "Алексей" },
+      { event: "chosen", option: "Парк", reason: "рядом", author_name: "Мария" }
+    ]
+  });
+  assert.deepEqual(profile.rejected_options, [
+    { option: "Sea Breeze", reason: "далеко ехать", author: "Алексей" }
+  ]);
+});
