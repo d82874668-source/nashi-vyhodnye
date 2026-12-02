@@ -15,7 +15,7 @@ test("rejects malformed JSON and non-object payloads", () => {
 test("rejects payloads larger than 64 KiB using actual UTF-8 size", () => {
   assert.throws(() => parseTelegramUpdate(" ".repeat(65_537)), /too large/);
   assert.throws(() => parseTelegramUpdate("{}", "65537"), /too large/);
-  assert.throws(() => parseTelegramUpdate('"😀".repeat(20_000)'), /too large/);
+  assert.throws(() => parseTelegramUpdate('"' + "😀".repeat(20_000) + '"' ), /too large/);
 });
 
 test("does not trust a misleading content-length header", () => {
