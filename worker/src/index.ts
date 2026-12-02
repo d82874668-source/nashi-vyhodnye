@@ -460,6 +460,18 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (mate) await tgSend(env, mate.tg_id, `🗓️ ${u.name} добавил(а) новый план на ${body.day}: «${title}». Откройте «Наши выходные», чтобы посмотреть и выбрать его.`);
     return json({ ok: true });
   }
+  if (m === "PUT" && path.startsWith("/plans/") && Number.isSafeInteger(Number(path.slice(7))) && Number(path.slice(7)) > 0) {
+    if (!isDay(body.day)) throw new HttpErr(400, "Некорректная дата");
+    const title = str(body.title, 120, true);
+    const note = str(body.note, 1000);
+    const plan: any = await db.prepare("SELECT id,title,day FROM plans WHERE id=? AND pair_id=?").bind(Number(path.slice(7)),pairOf(u)).first();
+    if (!plan) throw new HttpErr(404,"План не найден");
+    await db.prepare("UPDATE plans SET day=?,title=?,note=?,status='proposed' WHERE id=? AND pair_id=?").bind(body.day,title,note,plan.id,pairOf(u)).run();
+    await db.prepare("DELETE FROM votes WHERE plan_id=?").bind(plan.id).run();
+    const mates: any[] = (await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id,u.tg_id).all()).results;
+    for (const mate of mates) await tgSend(env,mate.tg_id,`✏️ ${u.name} изменил(а) общий план: «${title}» на ${body.day}. Предыдущие голоса сброшены — выберите план заново.`);
+    return json({ok:true});
+  }
   if (m === "POST" && (g = path.match(/^\/plans\/(\d+)\/vote$/))) {
     const plan: any = await db.prepare("SELECT title,day FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first();
     if (!plan) throw new HttpErr(404, "План не найден");
