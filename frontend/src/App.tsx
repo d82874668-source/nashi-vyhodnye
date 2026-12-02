@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, localISO } from "./api";
 const RU: Record<string,string> = { bowling:"Боулинг", billiards:"Бильярд", cinema:"Кино", karaoke:"Караоке", karting:"Картинг", pc_club:"Компьютерный клуб", spa:"SPA и хамам", ice_rink:"Каток", restaurant:"Ресторан", cafe:"Кафе", paintball:"Пейнтбол", mini_golf:"Мини-гольф", water_park:"Аквапарк", park:"Парк", tennis:"Теннис", table_tennis:"Настольный теннис", pottery:"Гончарная мастерская", arcade:"Игровые автоматы" };
-const TABS = ["Главная","Календарь","Места","Планы","Оценки","Профиль"];
+const TABS = ["Главная","Календарь","Места","Планы","Отзывы","Профиль"];
 const card = "rounded-3xl bg-white/70 p-5 ring-1 ring-beige";
 const btn = "rounded-full bg-sage px-5 py-2.5 text-sm font-medium text-white transition active:scale-95 disabled:opacity-50";
 const ghost = "rounded-full bg-beige/70 px-4 py-2 text-sm text-graphite transition active:scale-95 disabled:opacity-50";
@@ -25,7 +25,7 @@ function Setup({ done }: { done: () => void }) {
       <button className={btn} onClick={()=>api("/join/"+code,"POST").then(done).catch(x=>setErr(x.message))}>Присоединиться</button></div></div>;
 }
 
-function Home({ me }: { me: any }) {
+function Home({ me, openReviews }: { me: any; openReviews: () => void }) {
   const [w, setW] = useState<any>(null); const [cal, setCal] = useState<any[]>([]); const [ai, setAi] = useState<any>(null);
   const [busy, setBusy] = useState(false); const [err, setErr, E] = useErr();
   useEffect(() => { api("/weather").then(setW).catch(x=>setErr(x.message)); api(`/calendar?days=14&today=${localISO()}`).then(setCal).catch(x=>setErr(x.message)); }, []);
@@ -41,6 +41,7 @@ function Home({ me }: { me: any }) {
     </section>
     {w && <section className={card}><div className="flex items-baseline gap-3"><span className="font-display text-5xl">{Math.round(w.current.temperature_2m)}°</span><span className="text-sm text-graphite/70">ветер {Math.round(w.current.wind_speed_10m)} км/ч</span></div>
       <div className="mt-4 flex gap-2 overflow-x-auto text-xs">{w.daily.time.map((t:string,i:number)=><div key={t} className="min-w-14 rounded-2xl bg-beige/60 p-2 text-center">{D(t).toLocaleDateString("ru",{weekday:"short"})}<br/><b className="text-sm">{Math.round(w.daily.temperature_2m_max[i])}°</b><br/>{w.daily.precipitation_probability_max[i] ?? "—"}%</div>)}</div></section>}
+    <button onClick={openReviews} className={card + " flex w-full items-center justify-between text-left"}><span><b className="block">Оценки мест</b><span className="text-xs text-graphite/60">Сохраняйте отзывы и впечатления — Катюша учтёт их в советах</span></span><span className="ml-3 text-xl text-sage">→</span></button>
     <section className="space-y-2"><div className="grid grid-cols-2 gap-2"><button disabled={busy} className={btn} onClick={()=>ask("weekend")}>Идеальные выходные</button><button disabled={busy} className={btn + " !bg-terra"} onClick={()=>ask("surprise")}>Удиви нас</button></div>
       <div className="flex flex-wrap gap-2">{[["today","Чем займёмся сегодня?"],["weather_changed","Погода изменилась"],["new","Что-нибудь новое"]].map(([m,l])=><button key={m} disabled={busy} className={ghost} onClick={()=>ask(m)}>{l}</button>)}</div></section>
     {busy && <p className="text-sm text-graphite/70">Подбираю варианты…</p>}
@@ -129,6 +130,6 @@ export default function App() {
   useEffect(() => { (window as any).Telegram?.WebApp?.ready(); load(); }, [load]);
   if (err) return <p className="p-4 text-terra">{err}</p>; if (!me) return <p className="p-4">Загрузка…</p>;
   if (!me.pair) return <Setup done={load} />;
-  const V = [<Home me={me}/>, <Calendar/>, <Places/>, <Plans/>, <Reviews me={me}/>, <Profile me={me} reload={load}/>][tab];
-  return <div className="mx-auto max-w-md pb-24">{V}<nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-md justify-around border-t border-beige bg-milk/95 px-2 pt-2 text-[11px] backdrop-blur" style={{paddingBottom:"calc(env(safe-area-inset-bottom) + 0.5rem)"}}>{TABS.map((t,i)=><button key={t} onClick={()=>setTab(i)} className={`flex w-16 flex-col items-center gap-1 ${i===tab?"font-semibold text-graphite":"text-graphite/50"}`}><span className={`rounded-full px-4 py-1 transition ${i===tab?"bg-beige":""}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[i]}/></svg></span>{t}</button>)}</nav></div>;
+  const V = [<Home me={me} openReviews={()=>setTab(4)}/>, <Calendar/>, <Places/>, <Plans/>, <Reviews me={me}/>, <Profile me={me} reload={load}/>][tab];
+  return <div className="mx-auto max-w-md pb-24">{V}<nav className="fixed inset-x-0 bottom-0 mx-auto flex max-w-md justify-around border-t border-beige bg-milk/95 px-2 pt-2 text-[11px] backdrop-blur" style={{paddingBottom:"calc(env(safe-area-inset-bottom) + 0.5rem)"}}>{TABS.map((t,i)=><button key={t} onClick={()=>setTab(i)} className={`flex min-w-0 flex-1 flex-col items-center gap-1 ${i===tab?"font-semibold text-graphite":"text-graphite/50"}`}><span className={`rounded-full px-4 py-1 transition ${i===tab?"bg-beige":""}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[i]}/></svg></span>{t}</button>)}</nav></div>;
 }
