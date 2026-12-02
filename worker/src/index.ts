@@ -740,13 +740,13 @@ function extractGroupTask(text: string): {title:string; dueAt:number}|null {
     if(wd){const delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
   }
   if(!matched)return null;
-  const timeMatch=raw.match(/\b(?:в|к)\s*(\d{1,2})(?::(\d{2}))\b/i);
+  const timeMatch=raw.match(/\b(?:в|к)\s*(\d{1,2})(?::(\d{2}))?\b/i);
   const hour=timeMatch?Number(timeMatch[1]):/\bвечером\b/i.test(raw)?18:/\bднём|днем|после обеда\b/i.test(raw)?14:10;
   const minute=timeMatch?Number(timeMatch[2]):0;
   if(hour>23||minute>59)return null;
   const title=raw.replace(/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b[:,]?/ig,"")
     .replace(/\b(сегодня|завтра|послезавтра|утром|днём|днем|вечером|после обеда|в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/ig,"")
-    .replace(/\b(?:в|к)\s*\d{1,2}:\d{2}\b/ig,"").replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
+    .replace(/\b(сегодня|завтра|послезавтра|утром|днём|днем|вечером|после обеда)\b/ig,"").replace(/\b(?:в|к)\s*\d{1,2}(?::\d{2})?\b/ig,"").replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
   if(title.length<4)return null;
   let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),hour-4,minute,0)/1000);
   if(dueAt<=Math.floor(Date.now()/1000)){
