@@ -269,3 +269,21 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 
 /* Remove the decorative hero circle with the “для двоих” label */
 .welcome{justify-content:flex-start}.welcome-mark{display:none!important}
+
+
+/* Live couple presence */
+.couple{border:0;font:inherit;color:inherit;display:inline-flex;align-items:center;gap:0;cursor:pointer;appearance:none;-webkit-appearance:none;transition:transform .15s,box-shadow .15s}
+.couple:active{transform:scale(.97)}
+.couple:focus-visible{outline:2px solid var(--accent,#6f8b75);outline-offset:3px}
+.avatar{position:relative}
+.avatar.is-online:after{content:"";position:absolute;width:9px;height:9px;border:2px solid var(--paper,#fff);border-radius:50%;background:#35a66a;right:-1px;bottom:-1px}
+.presence-list{display:grid;gap:12px;margin:20px 0 12px}
+.presence-person{display:flex;align-items:center;gap:12px;padding:13px;border-radius:14px;background:var(--surface,var(--paper,#f7f6f1))}
+.presence-avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--soft,#e7ece5);font-weight:700;color:var(--ink,#344638)}
+.presence-copy{display:grid;gap:4px;flex:1;min-width:0}
+.presence-copy strong{font-size:14px}
+.presence-copy small{font-size:12px;color:var(--muted,#858b82)}
+.presence-copy small.online{color:#27965c}
+.presence-dot{width:9px;height:9px;border-radius:50%;background:#a4a8a1;flex:0 0 auto}
+.presence-dot.online{background:#35a66a;box-shadow:0 0 0 4px #35a66a20}
+.presence-footnote{font-size:12px;color:var(--muted,#858b82);margin:10px 2px 4px}
