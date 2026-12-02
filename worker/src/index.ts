@@ -1637,6 +1637,15 @@ async function rescheduleRecentNote(env: Env, pairId: number, chatId: string | n
   return {title:String(note.title),dueAt};
 }
 
+function isProactiveGroupConversation(text: string): boolean {
+  const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+  if (!value || value.length > 700) return false;
+  // Join natural planning talk even when nobody addresses the bot directly.
+  return /\b(?:может|давай(?:те)?|хотелось бы|хочется|неплохо бы|предлагаю|предлагаем|планируем|думаем|есть идея|есть варианты|кто за)\b.{0,100}\b(?:сходить|поехать|погулять|развеяться|отдохнуть|в кино|кино|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|клуб|концерт|выставк|куда-нибудь|куда нибудь|на природу|за город|на выходных|вечером)\b/i.test(value)
+    || /\b(?:скучно|не знаем чем заняться|чем заняться|куда бы выбраться|куда-нибудь выбраться|куда нибудь выбраться|хочется куда-то|хочется куда то|что-нибудь интересное|что нибудь интересное)\b/i.test(value)
+    || /\b(?:сегодня вечером|завтра вечером|на этих выходных|в ближайшие выходные|после работы)\b.{0,70}\b(?:свободн|встретимся|увидимся|проведем|провести|план|иде|заняться|куда|что делать)\b/i.test(value);
+}
+
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
   const voice = msg?.voice || msg?.audio;
@@ -1699,10 +1708,25 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   }
   const automaticTask = extractGroupTask(text);
   const noteEditIntent = isNoteRescheduleIntent(text);
-  // Answer clear questions and requests in the linked couple chat even without an @mention.
-  // Keep ordinary conversation silent so the bot does not interrupt the couple.
+  // Answer explicit requests and proactively join natural conversations about shared leisure.
+  // Ordinary chatter stays silent; a short cooldown prevents the assistant from dominating the group.
   const directQuestion = /(?:\?|\bкуда\s+(?:нам\s+)?(?:сходить|поехать)|\bгде\s+(?:нам\s+)?(?:есть|поесть|отдохнуть|погулять)|\bчто\s+(?:нам\s+)?(?:делать|посмотреть|выбрать)|\bкак\s+(?:нам\s+)?(?:добраться|организовать|запланировать)|\bподскажи(?:те)?\b|\bпосоветуй(?:те)?\b|\bпомоги(?:те)?\b|\bмы\s+хотим\s+(?:в|на|куда)|\bхотим\s+(?:в|на)\s+(?:боулинг|кино|ресторан|кафе|спа|парк))/i.test(text);
-  if (!mention && !repliedToBot && !automaticTask && !noteEditIntent && !directQuestion && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
+  const proactiveConversation = isProactiveGroupConversation(text);
+  if (proactiveConversation && !mention && !repliedToBot && !directQuestion) {
+    const recentAssistant: any = await env.DB.prepare("SELECT id FROM chat_messages WHERE chat_id=? AND role='assistant' AND created_at>=datetime('now','-4 minutes') ORDER BY id DESC LIMIT 1").bind(String(msg.chat.id)).first();
+    if (recentAssistant) {
+      const messageId = Number(msg.message_id || 0);
+      const saved = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
+      if (saved.meta.changes) {
+        await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)")
+          .bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),(String(msg.from.first_name || "Участник").slice(0,60)+": "+text).slice(0,1500)).run();
+        await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)")
+          .bind(String(msg.chat.id),String(msg.chat.id)).run();
+      }
+      return true;
+    }
+  }
+  if (!mention && !repliedToBot && !automaticTask && !noteEditIntent && !directQuestion && !proactiveConversation && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     // Keep a short rolling context from the explicitly linked couple chat.
     // This lets the assistant understand follow-up questions without replying to every message.
     if (text && !text.startsWith("/") && text.length <= 1500) {
