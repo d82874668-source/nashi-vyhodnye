@@ -467,7 +467,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (m === "GET" && path === "/wishmap") return json((await db.prepare("SELECT * FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC").bind(pid).all()).results.map((row: any) => ({...row, item: (() => { try { return JSON.parse(row.description || "{}"); } catch { return {}; } })()})));
     if (m === "POST" && path === "/wishmap") {
       const kind = str(body.kind, 20, true);
-      if (!["wish","memory","place"].includes(kind)) throw new HttpErr(400, "Неизвестный тип записи");
+      if (!["wish","memory","place","gift"].includes(kind)) throw new HttpErr(400, "Неизвестный тип записи");
       const item = body.item && typeof body.item === "object" ? body.item : {};
       const title = str(item.title || item.text, 120, true);
       const payload = JSON.stringify(item);
