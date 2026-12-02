@@ -319,8 +319,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const curated: any[] = (await db.prepare("SELECT id,name,category,city,address,lat,lon,description,website FROM admin_places WHERE active=1 AND category=? AND lower(city)=lower(?)").bind(category,pair?.city || "").all()).results;
       const distance = (a:number,b:number,x:number,y:number) => { const rad=(v:number)=>v*Math.PI/180, d1=rad(x-a),d2=rad(y-b),h=Math.sin(d1/2)**2+Math.cos(rad(a))*Math.cos(rad(x))*Math.sin(d2/2)**2; return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)); };
       const near = curated.filter(p=>distance(c.lat,c.lon,p.lat,p.lon)<=15000).map(p=>({id:p.id,name:p.name,address:p.address||"Адрес не указан",lat:p.lat,lon:p.lon,category:p.category,description:p.description||"",hours:"Нет данных",map:p.website||"https://www.openstreetmap.org/?mlat="+p.lat+"&mlon="+p.lon,source:"curated"}));
-      const names = new Set(near.map(p=>p.name.trim().toLocaleLowerCase("ru")));
-      const merged = [...near,...found.filter(p=>!names.has(p.name.trim().toLocaleLowerCase("ru")))];
+      const merged: any[] = [];
+      for (const place of [...near, ...found]) {
+        const name = String(place.name || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("ru");
+        const duplicate = merged.some(existing => String(existing.name || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("ru") === name && distance(existing.lat, existing.lon, place.lat, place.lon) <= 120);
+        if (name && !duplicate) merged.push(place);
+      }
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, count: merged.length });
       return json(merged);
     } catch (e) {
