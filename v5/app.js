@@ -309,7 +309,7 @@ function renderRelationshipStory(){
  const start=state.pair?.relationship_start_date,headline=$('#relationshipHeadline'),sub=$('#relationshipSubline'),counter=$('#relationshipCounter'),button=$('#setRelationshipDate');
  if(!headline||!sub||!counter)return;
  if(!start){headline.textContent='Ваша история начинается здесь';sub.textContent='Укажите дату, с которой начались ваши отношения — она будет общей для вас обоих.';counter.hidden=true;button.textContent='Указать дату';return}
- const days=relationshipDayCount(start),date=parse(start),years=Math.floor(days/365.2425),next=relationshipAnniversary(start),until=Math.round((new Date(next.getFullYear(),next.getMonth(),next.getDate())-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/86400000);
+ const days=relationshipDayCount(start),date=parse(start),next=relationshipAnniversary(start),years=Math.max(0,next.getFullYear()-date.getFullYear()-(next.getFullYear()===new Date().getFullYear()&&next.getMonth()===date.getMonth()&&next.getDate()===date.getDate()?0:0)),until=Math.round((new Date(next.getFullYear(),next.getMonth(),next.getDate())-new Date(new Date().getFullYear(),new Date().getMonth(),new Date().getDate()))/86400000);
  headline.textContent=years?years+' '+(years===1?'год':years>=2&&years<=4?'года':'лет')+' вашей истории':'Всё только начинается';
  sub.textContent='Вместе с '+date.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
  $('#relationshipDays').textContent=days.toLocaleString('ru-RU');
