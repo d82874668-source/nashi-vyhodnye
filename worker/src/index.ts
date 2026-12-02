@@ -1291,11 +1291,7 @@ async function dueNotes(env: Env) {
 }
 
 async function sendScheduledReminder(env: Env, pairId: number, tgId: number, day: string, kind: string, message: string): Promise<boolean> {
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scheduled_reminder_state (
-    pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending', locked_until INTEGER NOT NULL DEFAULT 0,
-    sent_at TEXT, PRIMARY KEY(pair_id,tg_id,day,kind)
-  )`).run();
+  // The state table is initialized once per scheduled pipeline, not once per recipient.
   const now = Math.floor(Date.now() / 1000);
   const claim = await env.DB.prepare(`INSERT INTO scheduled_reminder_state(pair_id,tg_id,day,kind,status,locked_until)
     VALUES(?,?,?,?,'pending',?)
@@ -1317,6 +1313,11 @@ async function sendScheduledReminder(env: Env, pairId: number, tgId: number, day
 }
 
 async function reminders(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scheduled_reminder_state (
+    pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', locked_until INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT, PRIMARY KEY(pair_id,tg_id,day,kind)
+  )`).run();
   const pairs: any[] = (await env.DB.prepare("SELECT id,start_date,lat,lon FROM pairs").all()).results, t = todayN();
   for (const p of pairs) {
     const [a, b] = await status(env, p.id, p.start_date, [t, t + 1]);
@@ -1346,6 +1347,11 @@ async function reminders(env: Env) {
 
 
 async function importantDateReminders(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS scheduled_reminder_state (
+    pair_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', locked_until INTEGER NOT NULL DEFAULT 0,
+    sent_at TEXT, PRIMARY KEY(pair_id,tg_id,day,kind)
+  )`).run();
   const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
   const today=part("year")+"-"+part("month")+"-"+part("day"), todayNum=Date.UTC(Number(part("year")),Number(part("month"))-1,Number(part("day")));
