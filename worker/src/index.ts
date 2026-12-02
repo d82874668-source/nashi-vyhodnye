@@ -693,7 +693,7 @@ async function tgSend(env: Env, chat: number, text: string, markup?: unknown): P
 
 async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number) {
   try {
-    const r = await fetch(\`https://api.telegram.org/bot\${env.BOT_TOKEN}/sendMessage\`, {
+    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chat, text: text.slice(0, 3900), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) })
     });
@@ -757,16 +757,16 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   const prompt = JSON.stringify({ pair_context: context, current_author: userName || "участник пары", message: question });
   const providers: Array<{name:string;run:()=>Promise<string>}> = [];
   if (env.OPENROUTER_API_KEY) providers.push({name:"openrouter",run:async()=>{
-    const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:\`Bearer \${env.OPENROUTER_API_KEY}\`,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
+    const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
     if(!r.ok)throw new Error("OpenRouter HTTP "+r.status);const j:any=await r.json();const t=j.choices?.[0]?.message?.content;if(!t)throw new Error("Empty AI response");return String(t);
   }});
   if (env.GROQ_API_KEY) providers.push({name:"groq",run:async()=>{
-    const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:\`Bearer \${env.GROQ_API_KEY}\`,"Content-Type":"application/json"},body:JSON.stringify({model:cfg.ai.groqModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
+    const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:`Bearer ${env.GROQ_API_KEY}`,"Content-Type":"application/json"},body:JSON.stringify({model:cfg.ai.groqModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
     if(!r.ok)throw new Error("Groq HTTP "+r.status);const j:any=await r.json();const t=j.choices?.[0]?.message?.content;if(!t)throw new Error("Empty AI response");return String(t);
   }});
   if (env.GOOGLE_OAUTH_TOKEN) providers.push({name:"google",run:async()=>{
     const contents=[...history.map(x=>({role:x.role==="assistant"?"model":"user",parts:[{text:x.content}]})),{role:"user",parts:[{text:prompt}]}];
-    const r=await fetch(\`https://generativelanguage.googleapis.com/v1beta/models/\${cfg.ai.googleModel}:generateContent\`,{method:"POST",headers:{Authorization:\`Bearer \${env.GOOGLE_OAUTH_TOKEN}\`,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,generationConfig:{temperature:0.55,maxOutputTokens:550}}),signal:AbortSignal.timeout(18000)});
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cfg.ai.googleModel}:generateContent`,{method:"POST",headers:{Authorization:`Bearer ${env.GOOGLE_OAUTH_TOKEN}`,"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,generationConfig:{temperature:0.55,maxOutputTokens:550}}),signal:AbortSignal.timeout(18000)});
     if(!r.ok)throw new Error("Google Gemini HTTP "+r.status);const j:any=await r.json();const t=j.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("");if(!t)throw new Error("Empty AI response");return t;
   }});
   const ordered = cfg.ai.provider==="auto" ? providers : [...providers.filter(p=>p.name===cfg.ai.provider),...providers.filter(p=>p.name!==cfg.ai.provider)];
