@@ -121,3 +121,82 @@ export function samePlaceLabel(left: unknown, right: unknown): boolean {
   const b = normalizeImplicitSignalKey(String(right || ""));
   return Boolean(a && b && a === b);
 }
+
+
+export type CoupleProfileInput = {
+  preferences?: any[];
+  signals?: any[];
+  reviews?: any[];
+  memories?: any[];
+  decisions?: any[];
+};
+
+/** Build a compact, attributed profile from existing pair memories; never promote one person's view to a shared rule. */
+export function buildCoupleProfile(input: CoupleProfileInput) {
+  const preferences = Array.isArray(input.preferences) ? input.preferences : [];
+  const signals = Array.isArray(input.signals) ? input.signals : [];
+  const reviews = Array.isArray(input.reviews) ? input.reviews : [];
+  const memories = Array.isArray(input.memories) ? input.memories : [];
+  const decisions = Array.isArray(input.decisions) ? input.decisions : [];
+  const authorOf = (row: any) => String(row?.author_name || row?.created_by || "участник пары").slice(0, 60);
+  const recentPreferences = preferences.slice(0, 12).map(row => ({
+    kind: String(row.kind || ""),
+    value: String(row.value || "").slice(0, 140),
+    author: authorOf(row),
+    recorded_at: row.created_at || null
+  })).filter(row => row.kind && row.value);
+  const signalGroups = new Map<string, any[]>();
+  for (const row of signals) {
+    const key = String(row.kind || "") + "|" + normalizeImplicitSignalKey(String(row.signal_key || row.value || ""));
+    if (key.endsWith("|")) continue;
+    const group = signalGroups.get(key) || [];
+    group.push(row);
+    signalGroups.set(key, group);
+  }
+  const stableSignals = [...signalGroups.values()].flatMap(group => {
+    const authors = [...new Set(group.map(authorOf))];
+    const maxHits = Math.max(...group.map(row => Number(row.hits) || 1));
+    const shared = group.some(row => row.scope === "shared");
+    const confirmed = (shared && maxHits >= 2) || group.some(row => row.scope === "individual" && (Number(row.hits) || 1) >= 2) ||
+      (authors.length >= 2 && group.every(row => row.scope === "individual"));
+    if (!confirmed) return [];
+    const row = group.sort((a,b) => String(b.last_seen || "").localeCompare(String(a.last_seen || "")))[0];
+    return [{
+      kind: String(row.kind || ""),
+      value: String(row.value || "").slice(0, 100),
+      scope: shared ? "shared" : "individually_confirmed_by_multiple",
+      authors,
+      confirmations: group.reduce((sum, item) => sum + Math.max(1, Number(item.hits) || 1), 0),
+      last_seen: row.last_seen || null
+    }];
+  }).slice(0, 10);
+  const ratedPlaces = reviews.slice(0, 12).filter(row => row.name && Number.isFinite(Number(row.rating))).map(row => ({
+    place: String(row.name).slice(0, 100),
+    rating: Number(row.rating),
+    comment: String(row.comment || "").slice(0, 180),
+    city: String(row.city || ""),
+    updated_at: row.updated_at || null
+  }));
+  const recentVisits = memories.slice(0, 8).filter(row => row.place || row.title).map(row => ({
+    place: String(row.place || row.title).slice(0, 100),
+    day: row.day || null,
+    rating: row.rating == null ? null : Number(row.rating),
+    comment: String(row.comment || "").slice(0, 160)
+  }));
+  const decisionReasons = decisions.slice(0, 10).map(row => ({
+    event: String(row.event || ""),
+    option: String(row.option || "").slice(0, 100),
+    reason: String(row.reason || "").slice(0, 180),
+    author: authorOf(row),
+    created_at: row.created_at || null
+  })).filter(row => row.event && row.option && row.reason);
+  const budgets = recentPreferences.filter(row => row.kind === "budget");
+  return {
+    explicit_preferences: recentPreferences,
+    stable_signals: stableSignals,
+    current_budget: budgets[0] || null,
+    memorable_place_experiences: ratedPlaces.filter(row => row.rating >= 9 || row.rating <= 6).slice(0, 8),
+    recent_visits: recentVisits,
+    decision_reasons: decisionReasons
+  };
+}
