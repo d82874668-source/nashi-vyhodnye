@@ -26,8 +26,10 @@ async function auth(req: Request, env: Env) {
     const check = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join("\n");
     const secret = await hmac(enc.encode("WebAppData"), env.BOT_TOKEN);
     if (hex(await hmac(secret, check)) !== h) throw new HttpErr(401, "Неверная подпись Telegram");
-    if (Date.now() / 1000 - Number(p.get("auth_date")) > 86400) throw new HttpErr(401, "Сессия устарела, откройте приложение заново");
+    const authDate = Number(p.get("auth_date")), now = Date.now() / 1000;
+    if (!Number.isFinite(authDate) || authDate > now + 300 || now - authDate > 86400) throw new HttpErr(401, "Сессия устарела, откройте приложение заново");
     u = JSON.parse(p.get("user") || "{}");
+    if (!Number.isSafeInteger(u.id) || u.id <= 0) throw new HttpErr(401, "Некорректные данные Telegram");
   } else if (env.DEV_MODE === "1" && /^\d+$/.test(dev)) u = { id: Number(dev), first_name: "Пользователь " + dev };
   else throw new HttpErr(401, "Нужна авторизация через Telegram");
   await env.DB.prepare("INSERT OR IGNORE INTO users(tg_id,name) VALUES(?,?)").bind(u.id, u.first_name || "").run();
