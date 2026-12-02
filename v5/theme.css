@@ -813,6 +813,7 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .plan-item-time{display:inline-flex;align-items:center;width:max-content;padding:4px 8px;border-radius:6px;background:var(--soft);color:var(--deep);font-size:10px;font-weight:700;letter-spacing:.03em}
 .plan-item-reason{margin:2px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
 .plan-place .suggested-place-main{padding:13px}
+.plan-place-image{display:block;width:100%;height:148px;object-fit:cover;border-radius:9px;margin:0 0 2px;background:var(--surface)}
 .plan-place .suggested-place-actions{padding:0 13px 13px}
 
 .plan-distance{display:block;margin-top:5px;color:var(--muted,#777);font-size:.78rem;font-weight:500}
