@@ -1867,10 +1867,12 @@ async function handleTelegramPhotoMessage(env: Env, msg: any): Promise<boolean> 
   const author = String(msg.from.first_name || "Участник").slice(0,60);
   const caption = String(msg.caption || "").trim().slice(0,1200);
   const userContent = (author + ": " + (caption ? "[фотография] " + caption : "[отправил(а) фотографию]")).slice(0,1500);
+  let photoProcessed = false;
   try {
     await tgChatAction(env, chatId, "typing");
     const result = await processTelegramPhoto(env, msg);
-    const userRow = await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,Number(msg.from.id),userContent).run();
+    photoProcessed = true;
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,Number(msg.from.id),userContent).run();
     const assistantContent = result.kind === "edit" ? "Обработала фотографию по запросу: " + caption : result.text;
     await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(chatId),pairId,assistantContent.slice(0,3500)).run();
     await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)").bind(String(chatId),String(chatId)).run();
@@ -1885,7 +1887,7 @@ async function handleTelegramPhotoMessage(env: Env, msg: any): Promise<boolean> 
     }
     return true;
   } catch (error) {
-    await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(chatId),messageId).run();
+    if (!photoProcessed) await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(chatId),messageId).run();
     console.error("Telegram photo assistant failed", {chat_id:chatId,error});
     const message = error instanceof Error ? error.message : "Не получилось обработать фотографию.";
     if (isPrivate) await tgSend(env,chatId,message);
