@@ -361,3 +361,15 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .admin-city-footer small{font-size:10px;color:#788276}
 .admin-city-footer button{padding:7px 12px;font-size:10px}
 @media(max-width:420px){.admin-city-fields{grid-template-columns:1fr 1fr}.admin-city-fields label:first-child{grid-column:1/-1}}
+
+
+.admin-place-list{display:grid;gap:8px;margin:14px 0}
+.admin-place-card{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:9px;padding:11px;border:1px solid var(--line,#e5e7df);border-radius:12px;background:var(--paper,#fffdf8)}
+.admin-place-card>div{min-width:0;display:grid;gap:4px}
+.admin-place-card strong{font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+.admin-place-card small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.admin-place-card .outline-btn{padding:7px 10px;font-size:10px;white-space:nowrap}
+.admin-place-status{font-size:9px;color:#3d7852;font-weight:700}
+.admin-place-card.is-disabled{opacity:.62}
+.admin-place-card.is-disabled .admin-place-status{color:#9a6650}
+@media(max-width:480px){.admin-place-card{grid-template-columns:minmax(0,1fr) auto;gap:7px}.admin-place-status{grid-column:2;grid-row:1}.admin-place-card .outline-btn{grid-column:2;grid-row:2}.admin-place-card>div{grid-row:1/3}}
