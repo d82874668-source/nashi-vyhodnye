@@ -14,7 +14,7 @@ async function hmac(key: Uint8Array<ArrayBuffer>, msg: string) {
   return new Uint8Array<ArrayBuffer>(await crypto.subtle.sign("HMAC", k, enc.encode(msg)));
 }
 const hex = (b: Uint8Array) => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
-const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+const isDay = (s: unknown): s is string => { if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false; const d = new Date(s + "T00:00:00.000Z"); return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s; };
 const dnum = (s: string) => Math.floor(Date.parse(s) / 864e5);
 const iso = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
 const todayN = () => Math.floor(Date.now() / 864e5);
@@ -1301,7 +1301,8 @@ export default {
       await importantDateReminders(env);
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
       const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
-      if (hour === "09" && minute === "00") await reminders(env);
+      // Retry the daily reminder window for ten minutes; reminder_log prevents duplicate delivery.
+      if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) await reminders(env);
     })());
   },
 };
