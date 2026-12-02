@@ -806,3 +806,11 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  #modal .story-book-actions{display:none!important}
  #modal .story-book-entry{break-inside:avoid;background:#fff!important}
 }
+
+/* Weekend planner: make the selected itinerary distinct from the discovery shortlist */
+.plan-day-block{margin:16px 0 18px}
+.plan-day-title{margin:0 0 9px;font:700 13px Manrope,sans-serif;color:var(--deep);text-transform:capitalize}
+.plan-item-time{display:inline-flex;align-items:center;width:max-content;padding:4px 8px;border-radius:6px;background:var(--soft);color:var(--deep);font-size:10px;font-weight:700;letter-spacing:.03em}
+.plan-item-reason{margin:2px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+.plan-place .suggested-place-main{padding:13px}
+.plan-place .suggested-place-actions{padding:0 13px 13px}
