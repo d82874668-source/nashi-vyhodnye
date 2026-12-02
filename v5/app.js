@@ -562,7 +562,7 @@ async function syncSharedData(){
   const modal=$('#modal'),modalOpen=!!(modal&&!modal.hidden),plansFocused=!!$('#sharedPlans')?.contains(document.activeElement),spaceFocused=!!$('#couple-space')?.contains(document.activeElement);
   const jobs=[loadCalendar()];
   if(!modalOpen&&!plansFocused)jobs.push(loadPlans(),loadNotes());
-  if(!modalOpen&&!spaceFocused)jobs.push(loadMemories(),loadCoupleSpace());
+  if(!modalOpen&&!spaceFocused)jobs.push(loadMemories(),loadCoupleSpace(),loadWishmap());
   await Promise.all(jobs);
   renderCalendar();renderNext();
  }catch(e){console.warn('Shared data sync failed',e)}
