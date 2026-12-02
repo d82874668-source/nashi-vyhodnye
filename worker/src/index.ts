@@ -626,8 +626,24 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             items.push(addVenue(venue, String(item.time || dayPart), String(item.reason || "Подходит под ваши предпочтения и условия погоды.")));
             if (items.length >= 3) break;
           }
+          // Rank fallback venues by the user's actual mood, weather fit and only explicit fee data.
+          const budgetText = String(str(body.budget, 100) || couplePreferences.find(x => x.kind === "budget")?.value || "").toLocaleLowerCase("ru");
+          const prefersLowCost = /бюджет|эконом|недорог|дешев|бесплат|минимал/.test(budgetText);
+          const rankedFallback = found.map((venue, index) => {
+            let score = 0;
+            if (configuredCats.includes(venue.category)) score += 3;
+            if (weatherCats.includes(venue.category)) score += 4;
+            if (pref === "romantic" && ["restaurant","cafe","spa","museum","park","zoo","horse_riding"].includes(venue.category)) score += 2;
+            if (pref === "active" && ["karting","quad_bikes","bowling","ice_rink","climbing","escape_room","pc_club","paintball"].includes(venue.category)) score += 2;
+            if (pref === "calm" && ["spa","spa_center","sauna","bathhouse","massage","museum","aquarium","cinema","pottery"].includes(venue.category)) score += 2;
+            if (prefersLowCost && venue.fee === "бесплатно") score += 4;
+            if (prefersLowCost && venue.fee && venue.fee !== "бесплатно") score -= 1;
+            if (venue.verification_status === "verified") score += 1;
+            if (venue.is_approx) score -= 1;
+            return { venue, score, index };
+          }).sort((a, b) => b.score - a.score || a.index - b.index).map(x => x.venue);
           // Complete thin AI plans with distinct real venues instead of leaving empty dayparts.
-          for (const venue of found) {
+          for (const venue of rankedFallback) {
             if (items.length >= 3) break;
             if (dayCategories.has(venue.category) || globalPlanCategories.has(venue.category) || (outdoorCategories.has(venue.category) && !weatherEligibleDays.includes(date))) continue;
             if (nightlifeCategories.has(venue.category) && usedDayParts.has("Вечер")) continue;
