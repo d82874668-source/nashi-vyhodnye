@@ -82,7 +82,7 @@ import { extractPlaceReview } from "../src/place-review-parser.ts";
 test("extracts a detailed restaurant review from natural Telegram text", () => {
   assert.deepEqual(
     extractPlaceReview("Ресторан Высоцкий в Екатеринбурге по адресу улица Пушкина 60, нам это место не понравилось оценка 5. Там не очень ремонт и меню"),
-    { name: "Высоцкий", city: "Екатеринбурге", address: "улица Пушкина 60", rating: 5, comment: "не очень ремонт и меню оценка 5" }
+    { name: "Высоцкий", city: "Екатеринбурге", address: "улица Пушкина 60", rating: 5, comment: "Там не очень ремонт и меню" }
   );
 });
 
