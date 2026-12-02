@@ -174,6 +174,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     throw new HttpErr(404, "Раздел администратора не найден");
   }
 
+  if (path === "/presence" && m === "GET") {
+    const pid = pairOf(u), now = Date.now();
+    await db.prepare("CREATE TABLE IF NOT EXISTS user_presence (tg_id INTEGER PRIMARY KEY, pair_id INTEGER NOT NULL, last_seen INTEGER NOT NULL)").run();
+    await db.prepare("INSERT INTO user_presence(tg_id,pair_id,last_seen) VALUES(?,?,?) ON CONFLICT(tg_id) DO UPDATE SET pair_id=excluded.pair_id,last_seen=excluded.last_seen").bind(u.tg_id,pid,now).run();
+    const members: any[] = (await db.prepare("SELECT u.tg_id,u.name,p.last_seen FROM users u LEFT JOIN user_presence p ON p.tg_id=u.tg_id AND p.pair_id=u.pair_id WHERE u.pair_id=? ORDER BY u.tg_id").bind(pid).all()).results;
+    return json({ members: members.map(x => ({ tg_id:x.tg_id,name:x.name,last_seen:x.last_seen,online:x.last_seen!=null && now-Number(x.last_seen)<=45000 })) });
+  }
   if (m === "GET" && path === "/me") {
     let pair: any = null;
     if (u.pair_id) { pair = await db.prepare("SELECT * FROM pairs WHERE id=?").bind(u.pair_id).first(); pair.members = (await db.prepare("SELECT tg_id,name FROM users WHERE pair_id=?").bind(u.pair_id).all()).results; }
