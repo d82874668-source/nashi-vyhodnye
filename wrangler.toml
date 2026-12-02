@@ -21,5 +21,5 @@ database_id = "807cdd6c-ce37-46a3-85ab-b11deca95a8a"
 crons = ["0 5 * * *"]
 
 [vars]
-BOT_USERNAME = "KatushaWeekendBot"
+BOT_USERNAME = "KatushaPlansBot"
 WEBAPP_URL = "https://nashi-vyhodnye.d82874668.workers.dev"
