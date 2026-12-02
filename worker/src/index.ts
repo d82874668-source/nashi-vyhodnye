@@ -264,8 +264,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const cats = [...new Set([...weatherCats, ...configuredCats])];
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
     let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
-    if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
-    // Deterministic variety guard: cap coffee stops and remove duplicate venue names.
+    const normalizePlaceName = (value: unknown) => String(value || "").trim().toLocaleLowerCase("ru").replace(/[«»"'.,!?()]/g, "").replace(/\\s+/g, " ");
+    if (body.mode === "new") {
+      const seen = new Set(visited.map(normalizePlaceName));
+      found = found.filter(x => !seen.has(normalizePlaceName(x.name)));
+    }
+    // Weather safety first; never turn a poor forecast into an outdoor recommendation.
     const hasSafeOutdoorSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.rainMm < 1 && h.wind < 35 && h.temperature >= 4 && h.temperature <= 33));
     const hasWinterSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 50 && h.wind < 35 && h.temperature <= 5));
     const outdoorCategories = new Set(["park","quad_bikes","horse_riding","ropes_course","adventure_park","theme_park","zoo","karting","paintball","water_park"]);
@@ -274,15 +278,24 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       if (["ski_slope","ski_resort"].includes(x.category) && !hasWinterSlot) return false;
       return true;
     });
-    const uniqueNames = new Set<string>(), categoryCounts: Record<string, number> = {};
-    found = found.filter(x => {
-      const name = String(x.name || "").trim().toLocaleLowerCase();
-      if (!name || uniqueNames.has(name)) return false;
+    // Deduplicate venues, then interleave categories so the AI sees a balanced shortlist
+    // instead of five similar places followed by five more of the same kind.
+    const uniqueNames = new Set<string>(), grouped = new Map<string, any[]>();
+    for (const place of found) {
+      const name = normalizePlaceName(place.name);
+      if (!name || uniqueNames.has(name)) continue;
       uniqueNames.add(name);
-      const cap = x.category === "cafe" ? 1 : x.category === "restaurant" ? 1 : 3;
-      categoryCounts[x.category] = (categoryCounts[x.category] || 0) + 1;
-      return categoryCounts[x.category] <= cap;
-    });
+      const category = String(place.category || "other");
+      if (!grouped.has(category)) grouped.set(category, []);
+      const cap = category === "cafe" || category === "restaurant" ? 1 : 2;
+      if (grouped.get(category)!.length < cap) grouped.get(category)!.push(place);
+    }
+    const balanced: any[] = [];
+    const queues = [...grouped.values()];
+    while (queues.some(queue => queue.length)) {
+      for (const queue of queues) if (queue.length) balanced.push(queue.shift());
+    }
+    found = balanced.slice(0, 24);
     const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
     if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, избегать_улицы_при_дожде_от_40_процентов_или_ветре_от_35_кмч_или_температуре_ниже_4_или_выше_33: true, если_погода_неподходящая_выбирать_крытые_места: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", escape_room: "квест", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa_center: "SPA-центр", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня" } as Record<string,string>)[x.category] || x.category, hours: x.hours })) };
