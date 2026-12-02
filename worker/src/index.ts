@@ -337,9 +337,12 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "POST" && (g = path.match(/^\/plans\/(\d+)\/vote$/))) {
     if (!(await db.prepare("SELECT 1 x FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).first())) throw new HttpErr(404, "План не найден");
-    await db.prepare("INSERT OR IGNORE INTO votes VALUES(?,?)").bind(g[1], u.tg_id).run();
+    const existing: any = await db.prepare("SELECT 1 x FROM votes WHERE plan_id=? AND tg_id=?").bind(g[1], u.tg_id).first();
+    if (existing) await db.prepare("DELETE FROM votes WHERE plan_id=? AND tg_id=?").bind(g[1], u.tg_id).run();
+    else await db.prepare("INSERT OR IGNORE INTO votes VALUES(?,?)").bind(g[1], u.tg_id).run();
     const n: any = await db.prepare("SELECT COUNT(*) n FROM votes WHERE plan_id=?").bind(g[1]).first();
-    if (n.n >= 2) await db.prepare("UPDATE plans SET status='confirmed' WHERE id=?").bind(g[1]).run(); return json({ votes: n.n });
+    await db.prepare("UPDATE plans SET status=? WHERE id=?").bind(n.n >= 2 ? "confirmed" : "proposed", g[1]).run();
+    return json({ votes: n.n, selected: !existing });
   }
   if (m === "DELETE" && (g = path.match(/^\/plans\/(\d+)$/))) { await db.prepare("DELETE FROM plans WHERE id=? AND pair_id=?").bind(g[1], pairOf(u)).run(); return json({ ok: true }); }
   if (m === "GET" && path === "/favorites") return json((await db.prepare("SELECT * FROM favorites WHERE pair_id=?").bind(pairOf(u)).all()).results);
