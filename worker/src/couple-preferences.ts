@@ -31,3 +31,32 @@ export function extractCouplePreference(text: string): { kind: PreferenceKind; v
   }
   return null;
 }
+
+
+export type ImplicitPreferenceSignal = {
+  kind: "like" | "dislike";
+  value: string;
+  scope: "individual" | "shared";
+};
+
+export function extractImplicitCoupleSignal(text: string): ImplicitPreferenceSignal | null {
+  const raw = String(text || "").trim().replace(/\\s+/g, " ").replace(/[.!?]+$/, "");
+  if (!raw || raw.length > 280) return null;
+
+  const patterns: Array<[ImplicitPreferenceSignal["kind"], ImplicitPreferenceSignal["scope"], RegExp]> = [
+    ["like", "shared", /^(?:нам|мы)\\s+(?:очень\\s+)?(?:понравил(?:ось|ась|ись)|зашл(?:о|а|и)|запомнил(?:ось|ась|ись)|нравится|любим|обожаем)\\s+(.+)$/iu],
+    ["dislike", "shared", /^(?:нам|мы)\\s+(?:совсем\\s+)?(?:не\\s+понравил(?:ось|ась|ись)|не\\s+зашл(?:о|а|и)|не\\s+нравится|не\\s+любим|не\\s+по\\s+душе)\\s+(.+)$/iu],
+    ["like", "individual", /^(?:мне|я)\\s+(?:очень\\s+)?(?:понравил(?:ось|ась|ись)|зашл(?:о|а|и)|по\\s+душе|нравится|люблю|обожаю|предпочитаю)\\s+(.+)$/iu],
+    ["dislike", "individual", /^(?:мне|я)\\s+(?:совсем\\s+)?(?:не\\s+понравил(?:ось|ась|ись)|не\\s+зашл(?:о|а|и)|не\\s+нравится|не\\s+люблю|не\\s+по\\s+душе|терпеть\\s+не\\s+могу)\\s+(.+)$/iu]
+  ];
+  for (const [kind, scope, pattern] of patterns) {
+    const match = raw.match(pattern);
+    const value = match?.[1]?.trim().replace(/^(?:вот\\s+)?/iu, "").replace(/[.!?]+$/, "");
+    if (!value || value.length < 3 || value.length > 120) continue;
+    if (/^(?:это|так|всё|все|сегодня|сейчас|вообще|да|нет|очень|просто)$/iu.test(value)) continue;
+    // Keep this memory focused on leisure and shared outings, not passing opinions about unrelated topics.
+    if (!/(?:прогул|море|пляж|парк|кафе|ресторан|кухн|еда|кино|фильм|музе|театр|клуб|концерт|музык|спа|хамам|бан|бассейн|поезд|путешеств|поход|горы|природ|набереж|велосипед|велопрогул|боулинг|картинг|квест|настольн|игр|аттракцион|зоопарк|выставк|шопинг|торгов(?:ый|ого)\\s+центр|тих|спокойн|шумн|активн|отдых|виды|закат|рассвет)/iu.test(value)) continue;
+    return { kind, scope, value };
+  }
+  return null;
+}
