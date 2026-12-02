@@ -86,22 +86,28 @@ function renderCalendar(){
  const y=state.month.getFullYear(),m=state.month.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+6)%7,total=new Date(y,m+1,0).getDate();
  $('#monthTitle').textContent=state.month.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
  const wrap=$('#calendarDays');wrap.innerHTML='';
- for(let i=0;i<offset;i++)wrap.append(document.createElement('span'));
+ for(let i=0;i<offset;i++){const spacer=document.createElement('span');spacer.className='day-spacer';spacer.setAttribute('aria-hidden','true');wrap.append(spacer)}
+ let rests=0,works=0,vacations=0,planned=0;
  for(let n=1;n<=total;n++){
-  const d=new Date(y,m,n),t=typeOf(d),b=document.createElement('button');
-  const dayPlans=state.plans.filter(p=>p.day===iso(d));b.className='day '+(t==='rest'?'offday':t==='work'?'workday':t==='vacation'?'vacationday':'customday')+(dayPlans.length?' has-plan':'')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');if(dayPlans.length)b.setAttribute('aria-label',n+' число, '+dayPlans.length+' общих планов');
-  b.innerHTML=n+'<small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';
+  const d=new Date(y,m,n),t=typeOf(d),day=iso(d),dayPlans=state.plans.filter(p=>p.day===day),b=document.createElement('button');
+  if(t==='rest')rests++;else if(t==='work')works++;else if(t==='vacation')vacations++;
+  if(dayPlans.length)planned++;
+  b.type='button';b.className='day '+(t==='rest'?'offday':t==='work'?'workday':t==='vacation'?'vacationday':'customday')+(dayPlans.length?' has-plan':'')+(sameDay(d,state.selected)?' selected':'')+(sameDay(d,today())?' today':'');
+  b.setAttribute('aria-label',d.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})+', '+(t==='rest'?'выходной':t==='work'?'рабочая смена':t==='vacation'?'отпуск':'изменён')+(dayPlans.length?', планов: '+dayPlans.length:''));
+  b.setAttribute('aria-pressed',String(sameDay(d,state.selected)));
+  b.innerHTML='<span class="day-number">'+n+'</span><small>'+(t==='rest'?'отдых':t==='work'?'смена':t==='vacation'?'отпуск':'изменён')+'</small>';
   b.onclick=()=>{state.selected=d;renderCalendar()};wrap.append(b)
  }
+ const summary=$('#calendarSummary');if(summary)summary.innerHTML='<span><b>'+rests+'</b> выходных</span><i></i><span><b>'+works+'</b> смен</span>'+(vacations?'<i></i><span><b>'+vacations+'</b> отпуск</span>':'')+(planned?'<i></i><span><b>'+planned+'</b> дней с планами</span>':'');
  const t=typeOf(state.selected),saved=state.calendar.find(x=>x.day===iso(state.selected));
  const labels={rest:'выходной',work:'рабочая смена',vacation:'отпуск'};
  $('#selectedDay').textContent=state.selected.toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'long'})+' · '+(labels[t]||'по графику');
  $('#selectedDayActions').innerHTML=[['work','Смена'],['rest','Выходной'],['vacation','Отпуск'],['reset','По циклу']].map(([kind,label])=>'<button type="button" class="calendar-action '+((kind==='reset'?!saved:t===kind)?'active':'')+'" data-calendar-kind="'+kind+'" '+((kind==='reset'&&!saved)?'disabled':'')+'>'+label+'</button>').join('');
+ $('#todayMonth')?.classList.toggle('is-current-month',y===today().getFullYear()&&m===today().getMonth());
  renderCalendarPlans();
-
 }
 async function changeMonth(delta){state.month.setMonth(state.month.getMonth()+delta);try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}}
-$('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);
+$('#prevMonth').onclick=()=>changeMonth(-1);$('#nextMonth').onclick=()=>changeMonth(1);$('#todayMonth').onclick=async()=>{state.month=new Date(today().getFullYear(),today().getMonth(),1);state.selected=today();try{await loadCalendar();renderCalendar()}catch(e){toast(e.message)}};
 $('#calendarDayPlans').addEventListener('click',async e=>{
  const add=e.target.closest('[data-calendar-add]');if(add){openPlanForm('',iso(state.selected));return}
  const vote=e.target.closest('[data-calendar-vote]');if(!vote)return;setBusy(vote,true);
