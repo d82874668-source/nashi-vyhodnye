@@ -594,7 +594,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const r = await db.prepare("INSERT INTO wishmap_items(pair_id,kind,title,description,category,target_date,image_url,progress,completed,cost,claimed,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(pid,kind,item.title,payload,item.category,item.target_date,item.image_url,item.progress,item.completed?1:0,item.cost,item.claimed?1:0,u.tg_id).run();
       return json({ok:true,id:r.meta.last_row_id});
     }
-    if (m === "PUT" && (g = path.match(/^\\/wishmap\\/(\\d+)$/))) {
+    if (m === "PUT" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
       const id = Number(g[1]), row: any = await db.prepare("SELECT * FROM wishmap_items WHERE id=? AND pair_id=?").bind(id,pid).first();
       if (!row) throw new HttpErr(404,"Запись не найдена");
       const current=parseWishItem(row), patch=body.item && typeof body.item === "object" ? body.item : body;
@@ -613,7 +613,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       await db.prepare("UPDATE wishmap_items SET title=?,description=?,category=?,target_date=?,image_url=?,progress=?,completed=?,cost=?,claimed=? WHERE id=? AND pair_id=?").bind(item.title,payload,item.category,item.target_date,item.image_url,item.progress,item.completed?1:0,item.cost,item.claimed?1:0,id,pid).run();
       return json({ok:true});
     }
-    if (m === "DELETE" && (g = path.match(/^\\/wishmap\\/(\\d+)$/))) {
+    if (m === "DELETE" && (g = path.match(/^\/wishmap\/(\d+)$/))) {
       await db.prepare("DELETE FROM wishmap_items WHERE id=? AND pair_id=?").bind(Number(g[1]),pid).run();
       return json({ok:true});
     }
