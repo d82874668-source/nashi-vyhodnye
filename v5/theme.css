@@ -287,3 +287,21 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .presence-dot{width:9px;height:9px;border-radius:50%;background:#a4a8a1;flex:0 0 auto}
 .presence-dot.online{background:#35a66a;box-shadow:0 0 0 4px #35a66a20}
 .presence-footnote{font-size:12px;color:var(--muted,#858b82);margin:10px 2px 4px}
+
+/* Refined shared decisions and venue suggestions */
+.suggested-places{gap:10px}
+.suggested-place{display:grid;gap:10px;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.suggested-place-main{display:grid;gap:5px;min-width:0}
+.suggested-place-main strong{font:700 13px Manrope;color:var(--ink)}
+.suggested-place-main small{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.place-category{width:max-content;max-width:100%;padding:3px 8px;border-radius:20px;background:var(--sage);color:var(--deep);font-size:10px;font-weight:700}
+.suggested-place-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.suggested-place-actions a{padding:0;border:0;color:var(--deep);font-size:11px;font-weight:700}
+.place-propose-btn{padding:9px 12px;border:0;border-radius:9px;background:var(--deep);color:#fff;font-size:11px;font-weight:700}
+.shared-plan-copy{display:grid;gap:6px;min-width:0;flex:1}
+.plan-voters{display:flex;gap:7px;flex-wrap:wrap;margin-top:3px}
+.plan-voters span{padding:4px 8px;border-radius:20px;background:var(--surface);color:var(--muted);font-size:10px}
+.plan-voters span.voted{background:var(--sage);color:var(--deep);font-weight:700}
+.plan-status.confirmed{color:var(--deep);font-weight:700}
+.vote-btn.is-voted{background:var(--surface);color:var(--deep);border:1px solid var(--line)}
+@media(max-width:520px){.shared-plan{align-items:flex-start;flex-direction:column}.vote-btn{align-self:stretch}.suggested-place-actions{align-items:stretch}.place-propose-btn{flex:1}}
