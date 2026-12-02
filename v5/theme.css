@@ -549,3 +549,7 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 .free-window i{font-style:normal;font-size:9px;color:var(--accent);white-space:nowrap}
 .free-window:active{transform:scale(.99)}
 .free-windows-empty{padding:10px 0}
+
+
+/* AI planner: transparent schedule and forecast context */
+.plan-weather-note{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.5}
