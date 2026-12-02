@@ -294,6 +294,16 @@ function renderAchievements(){
  if($('#achievementMemories'))$('#achievementMemories').textContent=mem;
  if($('#achievementPlans'))$('#achievementPlans').textContent=confirmed;
  if($('#achievementReady'))$('#achievementReady').textContent=ready;
+ const reviews=state.placeReviews||[],highlight=$('#memoryHighlight');
+ if(highlight){
+  const best=[...reviews].filter(x=>Number.isFinite(Number(x.rating))).sort((a,b)=>Number(b.rating)-Number(a.rating))[0];
+  highlight.hidden=!best;
+  if(best){
+   $('#memoryFavoriteName').textContent=best.name||'Без названия';
+   $('#memoryFavoriteMeta').textContent=[best.city,reviews.length+' '+(reviews.length===1?'оценённое место':reviews.length>=2&&reviews.length<=4?'оценённых места':'оценённых мест')].filter(Boolean).join(' · ');
+   $('#memoryFavoriteScore').textContent=Number(best.rating)+'/10';
+  }
+ }
 }
 let memoriesRequestId=0;
 async function loadMemories(){const requestId=++memoriesRequestId;try{const items=await api('/memories');if(requestId!==memoriesRequestId)return;state.memories=items;renderVisited()}catch(e){if(requestId===memoriesRequestId)console.warn(e)}}
