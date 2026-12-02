@@ -1179,8 +1179,19 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   return true;
 }
 async function webhook(req: Request, env: Env) {
-  if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
-  const upd: any = await req.json(), msg = upd.message;
+  if (!env.WEBHOOK_SECRET || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+  let upd: any;
+  try {
+    const declaredLength = Number(req.headers.get("Content-Length") || 0);
+    if (declaredLength > 65536) return new Response("payload too large", { status: 413 });
+    const raw = await req.text();
+    if (new TextEncoder().encode(raw).byteLength > 65536) return new Response("payload too large", { status: 413 });
+    upd = JSON.parse(raw);
+    if (!upd || typeof upd !== "object" || Array.isArray(upd)) return new Response("invalid update", { status: 400 });
+  } catch {
+    return new Response("invalid update", { status: 400 });
+  }
+  const msg = upd.message;
   if (msg?.text === "/linkchat" && msg.chat?.type === "private") {
     const linked = await createChatLinkCode(env,Number(msg.from?.id));
     if (!linked) { await tgSend(env,msg.chat.id,"Сначала откройте приложение «Наши выходные» и подключитесь к своей паре. После этого я смогу связать общий чат."); return new Response("ok"); }
