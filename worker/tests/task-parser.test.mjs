@@ -132,7 +132,7 @@ test("captures softer exclusions", () => {
   );
 });
 
-import { extractImplicitCoupleSignal } from "../src/couple-preferences.ts";
+import { extractImplicitCoupleSignal, normalizeImplicitSignalKey } from "../src/couple-preferences.ts";
 
 test("detects an informal shared positive outing signal", () => {
   assert.deepEqual(extractImplicitCoupleSignal("Нам очень зашло море"), {
@@ -158,4 +158,16 @@ test("detects casual positive feedback after an outing", () => {
   assert.deepEqual(extractImplicitCoupleSignal("Мы кайфанули от моря"), {
     kind: "like", scope: "shared", value: "моря"
   });
+});
+
+test("normalizes Russian case endings to the same preference key", () => {
+  assert.equal(normalizeImplicitSignalKey("море"), normalizeImplicitSignalKey("моря"));
+  assert.equal(normalizeImplicitSignalKey("морем"), normalizeImplicitSignalKey("море"));
+});
+
+test("matches adjective and noun forms across partners", () => {
+  assert.equal(
+    normalizeImplicitSignalKey("шумные клубы"),
+    normalizeImplicitSignalKey("шумный клуб")
+  );
 });
