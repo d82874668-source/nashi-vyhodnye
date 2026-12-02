@@ -1494,7 +1494,21 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     }
   }
   const automaticTask = extractGroupTask(text);
-  if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
+  if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
+    // Keep a short rolling context from the explicitly linked couple chat.
+    // This lets the assistant understand follow-up questions without replying to every message.
+    if (text && !text.startsWith("/") && text.length <= 1500) {
+      const messageId = Number(msg.message_id || 0);
+      const saved = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
+      if (saved.meta.changes) {
+        await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)")
+          .bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),text.slice(0,1500)).run();
+        await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)")
+          .bind(String(msg.chat.id),String(msg.chat.id)).run();
+      }
+    }
+    return false;
+  }
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
     await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Подскажу идеи, посмотрю общие планы, календарь и погоду. Если напишете понятную задачу с датой — сохраню её в общие заметки и напомню в этом чате. Остальные изменения делаю только по вашей просьбе.");
     return true;
