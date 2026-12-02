@@ -1,14 +1,20 @@
-export function extractGroupTask(text: string): {title:string; dueAt:number}|null {
-  const raw=text.trim().replace(/@\\w+/g,"").replace(/\\s+/g," ").trim();
-  if(raw.length<8 || raw.length>500 || /[?？]\\s*$/.test(raw)) return null;
+export function isTaskIntent(text: string): boolean {
+  const raw = text.trim().replace(/@\w+/g, "").replace(/\s+/g, " ");
+  if (!raw || raw.length > 500) return false;
+  const left = "(?<![\\p{L}\\p{N}_])";
+  const right = "(?![\\p{L}\\p{N}_])";
+  const cue = new RegExp(left + "(?:нужно|надо|необходимо|не забудь|не забыть|напомни|поставь напоминание)" + right, "iu");
+  if (cue.test(raw)) return true;
+  const action = "(?:решить|оплатить|позвонить|перезвонить|записаться|купить|забрать|отвезти|отправить|проверить|сделать|встретиться|заняться|заехать|сходить|подать|оформить|узнать|обсудить|подготовить|принести|заказать|забронировать|помыть|починить|заплатить|получить|отнести|передать|забрать)";
+  return new RegExp("^(?:(?:сегодня|завтра|послезавтра|в\\\\s+)?[\\\\p{L}]+\\\\s+)?"+action+"(?:ся)?(?=\\\\s|$)", "iu").test(raw);
+}
 
-  // JavaScript's \\b treats only ASCII letters as word characters. It therefore
-  // fails around Russian words (например, «завтра» и «нужно»). Use Unicode
-  // letter/number boundaries for every Russian-language token instead.
+export function extractGroupTask(text: string): {title:string; dueAt:number}|null {
+  const raw=text.trim().replace(/@\w+/g,"").replace(/\s+/g," ").trim();
+  if(raw.length<8 || raw.length>500 || /[?？]\s*$/.test(raw)) return null;
   const left="(?<![\\p{L}\\p{N}_])";
   const right="(?![\\p{L}\\p{N}_])";
   const hasReminderCue=new RegExp(left+"(?:нужно|надо|необходимо|не забудь|не забыть|напомни|поставь напоминание)"+right,"iu").test(raw);
-
   const relativeRe=new RegExp(left+"(сегодня|завтра|послезавтра)"+right,"iu");
   const weekdayRe=new RegExp(left+"(?:в\\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)"+right,"iu");
   const datePrefixRemoved=raw
@@ -16,11 +22,10 @@ export function extractGroupTask(text: string): {title:string; dueAt:number}|nul
     .replace(weekdayRe," ")
     .replace(new RegExp(left+"(?:утром|днём|днем|вечером|после обеда)"+right,"giu")," ")
     .replace(new RegExp(left+"(?:нужно|надо|необходимо|не забудь|не забыть|напомни|поставь напоминание)"+right,"giu")," ")
-    .replace(/^\\s*(?:в|на)\\s+/iu,"")
+    .replace(/^\s*(?:в|на)\s+/iu,"")
     .trim();
-  const startsWithAction=new RegExp("^(?:пожалуйста\\s+)?[\\p{L}]+(?:ть|ти|чь)(?=\\s|$)","iu").test(datePrefixRemoved);
+  const startsWithAction=new RegExp("^(?:пожалуйста\\s+)?[\\p{L}]+(?:ться|ть|ти|чь)(?=\\s|$)","iu").test(datePrefixRemoved);
   if(!hasReminderCue && !startsWithAction) return null;
-
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const get=(t:string)=>Number(parts.find(x=>x.type===t)?.value||0);
   const target=new Date(Date.UTC(get("year"),get("month")-1,get("day")));
@@ -41,13 +46,11 @@ export function extractGroupTask(text: string): {title:string; dueAt:number}|nul
     }
   }
   if(!matched)return null;
-
   const timeRe=new RegExp(left+"(?:в|к)\\s*(\\d{1,2})(?::(\\d{2}))?"+right,"iu");
   const timeMatch=raw.match(timeRe);
   const hour=timeMatch?Number(timeMatch[1]):new RegExp(left+"вечером"+right,"iu").test(raw)?18:new RegExp(left+"(?:днём|днем|после обеда)"+right,"iu").test(raw)?14:10;
   const minute=timeMatch?Number(timeMatch[2]||0):0;
   if(hour>23||minute>59)return null;
-
   const title=raw
     .replace(relativeRe," ")
     .replace(weekdayRe," ")
@@ -55,11 +58,10 @@ export function extractGroupTask(text: string): {title:string; dueAt:number}|nul
     .replace(new RegExp(left+"(?:утром|днём|днем|вечером|после обеда)"+right,"giu")," ")
     .replace(timeRe," ")
     .replace(new RegExp(left+"(?:мне\\s+)?(?:будет\\s+)?удобно"+right,"giu")," ")
-    .replace(new RegExp(left+"мне\\s+будет\\s+удобно"+right,"giu")," ")
     .replace(/\\s+/g," ")
-    .replace(/^[\\s,.:;—-]+|[\\s,.:;—-]+$/g,"");
+    .replace(/^[\\s,.:;—-]+|[\\s,.:;—-]+$/g,"")
+    .trim();
   if(title.length<4)return null;
-
   let dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),hour-4,minute,0)/1000);
   if(dueAt<=Math.floor(Date.now()/1000)){
     if(wd && target.getTime()===Date.UTC(get("year"),get("month")-1,get("day"))){
