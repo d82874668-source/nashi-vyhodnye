@@ -1490,7 +1490,7 @@ async function handleMoviePickerCallback(env:Env,q:any):Promise<boolean> {
     try{
       await tgChatAction(env,Number(chat.id),"typing");
       const genre=String(state.genre||"Любой жанр"), country=String(state.country||"Любая страна");
-      const formats=value==="any"?["movie","tv"]:[value==="tv-series"?"tv":"movie"];
+      const formats:("movie"|"tv")[]=value==="any"?["movie","tv"]:[value==="tv-series"?"tv":"movie"];
       const genreIds:Record<string,{movie:number;tv:number}>={"Комедия":{movie:35,tv:35},"Драма":{movie:18,tv:18},"Фантастика":{movie:878,tv:10765},"Триллер":{movie:53,tv:9648},"Детектив":{movie:9648,tv:9648},"Ужасы":{movie:27,tv:10765},"Приключения":{movie:12,tv:10759},"Мелодрама":{movie:10749,tv:18},"Боевик":{movie:28,tv:10759},"Анимация":{movie:16,tv:16}};
       const countryCodes:Record<string,string>={"США":"US","Россия":"RU","Южная Корея":"KR","Великобритания":"GB","Франция":"FR","Япония":"JP","Турция":"TR"};
       const candidates:any[]=[];
