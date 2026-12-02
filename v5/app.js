@@ -11,7 +11,7 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const parse=s=>new Date(s+'T12:00:00');
 const sameDay=(a,b)=>iso(a)===iso(b);
 const today=()=>new Date();
-const api=async(path,opts={})=>{const h={'Content-Type':'application/json','X-Init-Data':state.initData,...(opts.headers||{})};const r=await fetch('/api'+path,{...opts,headers:h});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.detail||'Не удалось выполнить запрос');return data};
+const api=async(path,opts={})=>{const h={'Content-Type':'application/json','X-Init-Data':state.initData,...(opts.headers||{})};let r;try{r=await fetch('/api'+path,{...opts,headers:h})}catch(error){if(error?.name==='AbortError')throw error;throw Error('Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.')}const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.detail||(r.status>=500?'Сервис временно недоступен. Попробуйте чуть позже.':'Не удалось выполнить запрос'));return data};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function openMapChooser(p){
