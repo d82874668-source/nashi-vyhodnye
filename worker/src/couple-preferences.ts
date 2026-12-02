@@ -96,7 +96,7 @@ export type CoupleHistoryEvent = {
 };
 
 export function extractCoupleHistoryEvent(text: string): CoupleHistoryEvent | null {
-  const raw = String(text || "").trim().replace(/\\s+/g, " ").replace(/[.!?]+$/, "");
+  const raw = String(text || "").trim().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
   if (!raw || raw.length > 500) return null;
   const patterns: Array<[CoupleHistoryEvent["event"], RegExp]> = [
     ["chosen", /^(?:(?:мы|я)\s+)?(?:в итоге\s+)?(?:выбрали|остановились на|решили пойти в|решили поехать в)\s+(.+?)\s+(?:потому что|так как|ведь|из-за того что)\s+(.+)$/iu],
@@ -112,4 +112,12 @@ export function extractCoupleHistoryEvent(text: string): CoupleHistoryEvent | nu
     return { event, option, reason };
   }
   return null;
+}
+
+
+/** Conservative place-name comparison: normalize spelling, but never match by a partial word sequence. */
+export function samePlaceLabel(left: unknown, right: unknown): boolean {
+  const a = normalizeImplicitSignalKey(String(left || ""));
+  const b = normalizeImplicitSignalKey(String(right || ""));
+  return Boolean(a && b && a === b);
 }
