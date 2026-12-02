@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractGroupTask, isTaskIntent } from "../src/task-parser.ts";
-import { extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile } from "../src/couple-preferences.ts";
+import { extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile, matchesPlaceReference } from "../src/couple-preferences.ts";
 
 const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
@@ -272,4 +272,20 @@ test("surfaces opposing stable preferences as a conflict for balanced recommenda
   assert.deepEqual(profile.preference_conflicts[0].positions.map(x => x.kind).sort(), ["dislike", "like"]);
   assert.deepEqual(profile.preference_conflicts[0].positions.find(x => x.kind === "like").authors, ["Алексей"]);
   assert.deepEqual(profile.preference_conflicts[0].positions.find(x => x.kind === "dislike").authors, ["Мария"]);
+});
+
+
+test("matches visited venues when catalog uses a shortened or alternate name", () => {
+  assert.equal(matchesPlaceReference("ЦПКиО имени Маяковского", ["Парк Маяковского"]), true);
+  assert.equal(matchesPlaceReference("Парк Маяковского", ["ЦПКиО имени Маяковского"]), true);
+});
+
+test("does not exclude every venue just because it shares a generic category word", () => {
+  assert.equal(matchesPlaceReference("Парк Победы", ["Парк Маяковского"]), false);
+  assert.equal(matchesPlaceReference("Кафе у моря", ["Кафе Пушкин"]), false);
+});
+
+test("matches explicitly disliked and poorly rated venue names conservatively", () => {
+  assert.equal(matchesPlaceReference("Ресторан Старый Баку", ["Старый Баку"]), true);
+  assert.equal(matchesPlaceReference("Ресторан у моря", ["Ресторан Старый Баку"]), false);
 });
