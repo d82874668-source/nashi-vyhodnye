@@ -116,6 +116,30 @@ export function extractCoupleHistoryEvent(text: string): CoupleHistoryEvent | nu
 
 
 /** Conservative place-name comparison: normalize spelling, but never match by a partial word sequence. */
+export function matchesPlaceReference(placeName: unknown, references: unknown[]): boolean {
+  const normalize = (value: unknown) => String(value || "")
+    .toLocaleLowerCase("ru")
+    .replace(/ё/g, "е")
+    .replace(/[«»"'.,!?()]/g, " ")
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  const candidate = normalize(placeName);
+  if (!candidate) return false;
+  const generic = new Set(["парк", "кафе", "ресторан", "клуб", "центр", "торговый", "развлекательный", "комплекс", "улица", "площадь", "музей", "бар", "сквер", "набережная"]);
+  const candidateTokens = candidate.split(" ").filter(token => token.length >= 4 && !generic.has(token));
+  for (const reference of references) {
+    const target = normalize(reference);
+    if (!target) continue;
+    if (candidate === target) return true;
+    if (Math.min(candidate.length, target.length) >= 8 && (candidate.includes(target) || target.includes(candidate))) return true;
+    const targetTokens = target.split(" ").filter(token => token.length >= 4 && !generic.has(token));
+    const shared = candidateTokens.filter(token => targetTokens.includes(token));
+    if (shared.length >= 2 || shared.some(token => token.length >= 7)) return true;
+  }
+  return false;
+}
+
 export function samePlaceLabel(left: unknown, right: unknown): boolean {
   const a = normalizeImplicitSignalKey(String(left || ""));
   const b = normalizeImplicitSignalKey(String(right || ""));
