@@ -255,7 +255,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     // In automatic mode put weather-appropriate indoor options first, then add admin defaults.
     const cats = [...new Set([...weatherCats, ...configuredCats])];
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
-    let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
+    let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, ["ski_slope","ski_resort"].includes(cat) ? 50000 : cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
     // Deterministic variety guard: cap coffee stops and remove duplicate venue names.
     const hasSafeOutdoorSlot = restForecast.some((f: any) => (f.hours || []).some((h: any) => h.rainChance < 40 && h.rainMm < 1 && h.wind < 35 && h.temperature >= 4 && h.temperature <= 33));
