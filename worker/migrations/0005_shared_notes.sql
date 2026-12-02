@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pair_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  due_at INTEGER NOT NULL,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notes_due ON notes(completed,sent_at,due_at);
+CREATE TABLE IF NOT EXISTS note_deliveries (
+  note_id INTEGER NOT NULL,
+  tg_id INTEGER NOT NULL,
+  sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(note_id,tg_id)
+);
