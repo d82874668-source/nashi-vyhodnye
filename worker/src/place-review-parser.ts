@@ -23,7 +23,7 @@ export function extractPlaceReview(text: string): PlaceReviewInput | null {
 
   const commentStart = raw.search(/(?:нам\s+(?:это\s+место\s+)?не\s+понравил|мне\s+не\s+понравил|там\s+|плюсы|минусы|потому что|но\s+)/iu);
   let comment = commentStart >= 0 ? raw.slice(commentStart).trim() : "";
-  comment = comment.replace(/^(?:нам\\s+(?:это\\s+место\\s+)?не\\s+понравилось[, ]*|мне\\s+не\\s+понравилось[, ]*|там\\s+|но\\s+)/iu, "").replace(/(?:оценка(?:\\s+места)?\\s*(?:на)?\\s*[:—-]?\\s*|рейтинг\\s*[:—-]?\\s*)?(?:10|[1-9])(?:\\s*(?:из\\s*10|\\/\\s*10|балл(?:ов|а)?))?/iu, "").replace(/^[,.;: ]+/, "").trim();
+  comment = comment.replace(/^(?:нам\s+(?:это\s+место\s+)?не\s+понравилось[, ]*|мне\s+не\s+понравилось[, ]*|там\s+|но\s+)/iu, "").replace(/(?:оценка(?:\s+места)?\s*(?:на)?\s*[:—-]?\s*|рейтинг\s*[:—-]?\s*)?(?:10|[1-9])(?:\s*(?:из\s*10|\/\s*10|балл(?:ов|а)?))?/iu, "").replace(/^[,.;: ]+/, "").trim();
   comment = comment.slice(0, 1000);
   return { name, city, address, rating, comment };
 }
