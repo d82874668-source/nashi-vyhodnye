@@ -529,7 +529,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       if (items.length) fallbackDays.push({ date: day, items });
     }
     if (fallbackDays.length) {
-      const fallbackText = "ИИ-сервис временно не ответил, поэтому собрал проверенный запасной вариант без выдуманных мест. Часы работы и условия посещения лучше уточнить заранее.\\n\\n" + fallbackDays.map(day => day.date + "\\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\\n")).join("\\n\\n");
+      const fallbackText = "ИИ-сервис временно не ответил, поэтому собрал проверенный запасной вариант без выдуманных мест. Часы работы и условия посещения лучше уточнить заранее.\n\n" + fallbackDays.map(day => day.date + "\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\n")).join("\n\n");
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: "rules_fallback", ok: true });
       return json({ source: "rules_fallback", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), plan: fallbackDays, text: fallbackText });
     }
