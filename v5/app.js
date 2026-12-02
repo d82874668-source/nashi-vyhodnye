@@ -346,7 +346,7 @@ function restoreRelationshipDate(pair){
  const current=pair.relationship_start_date||pair.relationshipStartDate||'';
  if(current)return;
  const key=relationshipDateCacheKey(pair);if(!key)return;
- try{const cached=localStorage.getItem(key);if(/^\\d{4}-\\d{2}-\\d{2}$/.test(cached||''))pair.relationship_start_date=cached}catch{}
+ try{const cached=localStorage.getItem(key);if(/^\d{4}-\d{2}-\d{2}$/.test(cached||''))pair.relationship_start_date=cached}catch{}
 }
 function renderRelationshipStory(){
  const start=state.pair?.relationship_start_date||state.pair?.relationshipStartDate,headline=$('#relationshipHeadline'),sub=$('#relationshipSubline'),counter=$('#relationshipCounter'),button=$('#setRelationshipDate');
