@@ -929,3 +929,8 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
  .section-head .section-collapse-toggle .compact-chevron{font-size:17px}
  .compact-global-toggle{font-size:10px}
 }
+
+/* Keep the weather refresh button fixed while the section toggle sits below the title. */
+.weather-section .section-head>div{min-width:0}
+.weather-section .section-head>div .section-collapse-toggle{display:flex;width:max-content;margin:10px 0 0}
+.weather-section .section-head>.refresh-btn{flex:0 0 30px;margin-left:auto}
