@@ -762,7 +762,10 @@ async function createChatLinkCode(env: Env, tgId: number) {
 function extractGroupTask(text: string): {title:string; dueAt:number}|null {
   const raw=text.trim().replace(/@\w+/g,"").trim();
   if(raw.length<12 || raw.length>500 || /\?\s*$/.test(raw)) return null;
-  if(!/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b/i.test(raw)) return null;
+  const hasReminderCue = /\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b/i.test(raw);
+  // Also accept concise task phrasing such as "решить вопрос завтра в 12".
+  const startsWithAction = /^(?:пожалуйста\s+)?[а-яё]+(?:ть|ти|чь)\b/i.test(raw);
+  if(!hasReminderCue && !startsWithAction) return null;
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const get=(t:string)=>Number(parts.find(x=>x.type===t)?.value||0);
   const target=new Date(Date.UTC(get("year"),get("month")-1,get("day")));
