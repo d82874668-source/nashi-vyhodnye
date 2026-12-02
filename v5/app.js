@@ -357,6 +357,8 @@ async function syncSharedData(){
  finally{sharedSyncBusy=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.pair)syncSharedData()});
+window.addEventListener('offline',()=>toast('Нет подключения к интернету. Проверьте сеть.'));
+window.addEventListener('online',()=>{toast('Подключение восстановлено');if(state.pair){syncSharedData();loadWeather()}});
 let sharedSyncTimer=null;
 if(!sharedSyncTimer)sharedSyncTimer=setInterval(()=>syncSharedData(),20000);
 
