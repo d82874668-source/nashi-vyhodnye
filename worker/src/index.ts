@@ -1,6 +1,6 @@
 import { v5Files } from "./v5-assets";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
-  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string }
+  DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; OPENROUTER_API_KEY?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
 const json = (d: unknown, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json" } });
 const enc = new TextEncoder();
@@ -33,6 +33,21 @@ async function auth(req: Request, env: Env) {
 }
 const pairOf = (u: any): number => { if (!u.pair_id) throw new HttpErr(409, "Сначала создайте пару или примите приглашение"); return u.pair_id; };
 
+
+const DEFAULT_ADMIN_CONFIG = {
+  criteria: { radius: 15000, maxCategories: 4, maxPlaces: 5,
+    categories: { active: ["bowling","karting","billiards","arcade"], romantic: ["restaurant","cafe","park","spa"], calm: ["cinema","billiards","spa","pottery"], default: ["park","karting","mini_golf","cafe"] } },
+  ai: { enabled: true, provider: "auto", openrouterModel: "openai/gpt-4o-mini", groqModel: "llama-3.3-70b-versatile", googleModel: "gemini-2.5-flash", temperature: 0.2, systemPrompt: "" }
+};
+function adminAllowed(u: any, env: Env) { return (env.ADMIN_TG_IDS || "").split(",").map(x => x.trim()).filter(Boolean).includes(String(u.tg_id)); }
+async function readAdminConfig(db: D1Database) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)").run();
+  const row: any = await db.prepare("SELECT value FROM app_settings WHERE key='admin_config'").first();
+  if (!row) return structuredClone(DEFAULT_ADMIN_CONFIG);
+  try { const saved = JSON.parse(row.value); return { criteria: { ...DEFAULT_ADMIN_CONFIG.criteria, ...(saved.criteria || {}) }, ai: { ...DEFAULT_ADMIN_CONFIG.ai, ...(saved.ai || {}) } }; }
+  catch { return structuredClone(DEFAULT_ADMIN_CONFIG); }
+}
+
 const CATS: Record<string, string> = { bowling: '["leisure"="bowling_alley"]', billiards: '["sport"="billiards"]', cinema: '["amenity"="cinema"]', karaoke: '["amenity"="karaoke_box"]', karting: '["sport"="karting"]', pc_club: '["leisure"="internet_cafe"]', spa: '["leisure"="sauna"]', ice_rink: '["leisure"="ice_rink"]', restaurant: '["amenity"="restaurant"]', cafe: '["amenity"="cafe"]', paintball: '["sport"="paintball"]', mini_golf: '["leisure"="miniature_golf"]', water_park: '["leisure"="water_park"]', park: '["leisure"="park"]', tennis: '["sport"="tennis"]', table_tennis: '["sport"="table_tennis"]', pottery: '["craft"="pottery"]', arcade: '["leisure"="amusement_arcade"]' };
 
 async function weather(lat: number, lon: number) {
@@ -62,9 +77,9 @@ function weatherDescription(code: number): string {
   if (code >= 95) return "гроза";
   return "облачно";
 }
-async function places(cat: string, lat: number, lon: number) {
+async function places(cat: string, lat: number, lon: number, radius = 15000, limit = 50) {
   if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
-  const q = `[out:json][timeout:20];nwr${CATS[cat]}(around:15000,${lat},${lon});out center 50;`;
+  const q = `[out:json][timeout:20];nwr${CATS[cat]}(around:${Math.max(1000, Math.min(50000, radius))},${lat},${lon});out center ${Math.max(1, Math.min(100, limit))};`;
   const endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
   let elements: any[] = [];
   for (const endpoint of endpoints) {
@@ -94,6 +109,53 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   const body: any = m === "GET" || m === "DELETE" ? {} : await req.json().catch(() => ({}));
   const coords = async () => { const p: any = await db.prepare("SELECT lat,lon FROM pairs WHERE id=?").bind(pairOf(u)).first(); if (p.lat == null) throw new HttpErr(400, "Укажите координаты в профиле"); return p as { lat: number; lon: number }; };
   let g: RegExpMatchArray | null;
+
+  if (path.startsWith("/admin/")) {
+    if (!adminAllowed(u, env)) throw new HttpErr(403, "Нет доступа к панели администратора");
+    if (m === "GET" && path === "/admin/config") {
+      const config = await readAdminConfig(db);
+      const pair = u.pair_id ? await db.prepare("SELECT id,city,start_date,lat,lon FROM pairs WHERE id=?").bind(u.pair_id).first() : null;
+      const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM users) users,(SELECT COUNT(*) FROM pairs) pairs,(SELECT COUNT(*) FROM plans) plans").first();
+      return json({ config, pair, stats, providers: { openrouter: !!env.OPENROUTER_API_KEY, groq: !!env.GROQ_API_KEY, google: !!env.GOOGLE_OAUTH_TOKEN } });
+    }
+    if (m === "PUT" && path === "/admin/config") {
+      const current = await readAdminConfig(db);
+      const incoming = body.config || {};
+      const c = incoming.criteria || {}, a = incoming.ai || {};
+      const validCats = (v: any, fallback: string[]) => Array.isArray(v) ? v.filter((x: any) => typeof x === "string" && !!CATS[x]).slice(0, 12) : fallback;
+      const config = {
+        criteria: {
+          radius: Math.max(1000, Math.min(50000, Number(c.radius) || current.criteria.radius)),
+          maxCategories: Math.max(1, Math.min(8, Number(c.maxCategories) || current.criteria.maxCategories)),
+          maxPlaces: Math.max(1, Math.min(15, Number(c.maxPlaces) || current.criteria.maxPlaces)),
+          categories: {
+            active: validCats(c.categories?.active, current.criteria.categories.active),
+            romantic: validCats(c.categories?.romantic, current.criteria.categories.romantic),
+            calm: validCats(c.categories?.calm, current.criteria.categories.calm),
+            default: validCats(c.categories?.default, current.criteria.categories.default)
+          }
+        },
+        ai: {
+          enabled: a.enabled !== false,
+          provider: ["auto","openrouter","groq","google"].includes(a.provider) ? a.provider : "auto",
+          openrouterModel: str(a.openrouterModel, 120) || current.ai.openrouterModel,
+          groqModel: str(a.groqModel, 120) || current.ai.groqModel,
+          googleModel: str(a.googleModel, 120) || current.ai.googleModel,
+          temperature: Math.max(0, Math.min(1, Number(a.temperature ?? current.ai.temperature))),
+          systemPrompt: str(a.systemPrompt, 6000)
+        }
+      };
+      await db.prepare("INSERT INTO app_settings(key,value) VALUES('admin_config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(config)).run();
+      if (body.pair && u.pair_id) {
+        const city = str(body.pair.city, 80);
+        const lat = num(body.pair.lat), lon = num(body.pair.lon);
+        await db.prepare("UPDATE pairs SET city=?,lat=?,lon=? WHERE id=?").bind(city, lat, lon, u.pair_id).run();
+      }
+      return json({ ok: true, config });
+    }
+    throw new HttpErr(404, "Раздел администратора не найден");
+  }
+
   if (m === "GET" && path === "/me") {
     let pair: any = null;
     if (u.pair_id) { pair = await db.prepare("SELECT * FROM pairs WHERE id=?").bind(u.pair_id).first(); pair.members = (await db.prepare("SELECT tg_id,name FROM users WHERE pair_id=?").bind(u.pair_id).all()).results; }
@@ -129,7 +191,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "GET" && path === "/places") { const c = await coords(); return json(await places(new URL(req.url).searchParams.get("category") || "", c.lat, c.lon)); }
   if (m === "POST" && path === "/ai") {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
-    const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
+    const cfg = await readAdminConfig(db); const c = await coords(), w = await weather(c.lat, c.lon), d = w.daily;
     const pair: any = await db.prepare("SELECT city,start_date FROM pairs WHERE id=?").bind(pairOf(u)).first();
     const upcoming = await status(env, pairOf(u), pair.start_date, Array.from({length: 21}, (_, i) => todayN() + i));
     const restDays = upcoming.filter(x => x.status === "rest").slice(0, 2).map(x => x.day);
@@ -137,32 +199,32 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const forecastIndex = restDays.length ? Math.max(0, d.time.indexOf(restDays[0])) : 0;
     const [mo, weatherCats] = mood(d.temperature_2m_max[forecastIndex], d.precipitation_probability_max[forecastIndex] ?? 0, d.wind_speed_10m_max[forecastIndex]);
     const pref = str(body.mood, 30);
-    const cats = pref === "active" ? ["bowling", "karting", "billiards", "arcade"] : pref === "romantic" ? ["restaurant", "cafe", "park", "spa"] : pref === "calm" ? ["cinema", "billiards", "spa", "pottery"] : weatherCats;
+    const cats = pref === "active" ? cfg.criteria.categories.active : pref === "romantic" ? cfg.criteria.categories.romantic : pref === "calm" ? cfg.criteria.categories.calm : (cfg.criteria.categories.default.length ? cfg.criteria.categories.default : weatherCats);
     const visited = (await db.prepare("SELECT title FROM memories WHERE pair_id=?").bind(u.pair_id).all()).results.map((r: any) => r.title);
-    let found: any[] = []; for (const cat of cats.slice(0, 4)) { try { found.push(...(await places(cat, c.lat, c.lon)).slice(0, 5)); } catch { /* пропускаем недоступную категорию */ } }
+    let found: any[] = []; for (const cat of cats.slice(0, cfg.criteria.maxCategories)) { try { found.push(...(await places(cat, c.lat, c.lon, cfg.criteria.radius, 100)).slice(0, cfg.criteria.maxPlaces)); } catch { /* пропускаем недоступную категорию */ } }
     if (body.mode === "new") found = found.filter(x => !visited.includes(x.name));
     const dateLabel = restDays.length ? restDays.join(" и ") : "даты выходных не определены";
     if (!found.length) return json({ source: "rules", weather: mo, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     const ctx = { город: pair.city || "не указан", даты_выходных: restDays, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || "Нет данных", посещено: visited, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: x.category, hours: x.hours })) };
-    const system = "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
+    const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\\n\\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Город и даты бери строго из контекста. Используй ТОЛЬКО названия заведений из реальные_места. Запрещено предлагать любые другие заведения, города, музеи, торговые центры или кинотеатры, которых нет в списке. Не выдумывай адреса, цены, рейтинги и часы. Если мест недостаточно, прямо скажи об этом. Учитывай погоду, настроение, бюджет и посещённые места. Для прогноза на даты выходных используй прогноз_на_выходные, не подменяй его погодой на сегодня. Описывай погоду простыми русскими словами: ясно, облачно, дождь, ливень, снег, гроза. Не называй дождь общими словами «осадки» без необходимости.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: () => Promise<string> }> = [];
     if (env.OPENROUTER_API_KEY) providers.push({ name: "openrouter", run: async () => {
-      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.2 }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "Content-Type": "application/json", "HTTP-Referer": env.WEBAPP_URL, "X-Title": "Наши выходные" }, body: JSON.stringify({ model: cfg.ai.openrouterModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("OpenRouter HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("OpenRouter returned empty response"); return t;
     }});
     if (env.GROQ_API_KEY) providers.push({ name: "groq", run: async () => {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: 0.2 }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: cfg.ai.groqModel, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], temperature: cfg.ai.temperature }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("Groq HTTP " + r.status);
       const j: any = await r.json(); const t = j.choices?.[0]?.message?.content; if (!t) throw new Error("Groq returned empty response"); return t;
     }});
     if (env.GOOGLE_OAUTH_TOKEN) providers.push({ name: "google", run: async () => {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } }), signal: AbortSignal.timeout(18000) });
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/${cfg.ai.googleModel}:generateContent", { method: "POST", headers: { Authorization: `Bearer ${env.GOOGLE_OAUTH_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: cfg.ai.temperature } }), signal: AbortSignal.timeout(18000) });
       if (!r.ok) throw new Error("Google Gemini HTTP " + r.status);
       const j: any = await r.json(); const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join(""); if (!t) throw new Error("Google Gemini returned empty response"); return t;
     }});
-    for (const provider of providers) {
+    const orderedProviders = cfg.ai.provider === "auto" ? providers : [...providers.filter(p => p.name === cfg.ai.provider), ...providers.filter(p => p.name !== cfg.ai.provider)];\n    for (const provider of (cfg.ai.enabled ? orderedProviders : [])) {
       try { const text = await provider.run(); return json({ source: provider.name, weather: mo, places: found.slice(0, 8), text }); }
       catch (e) { console.warn("AI provider failed:", provider.name, e); }
     }
