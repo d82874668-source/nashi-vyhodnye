@@ -1797,6 +1797,15 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   }
   return true;
 }
+async function tgEnableInlineUpdates(env: Env): Promise<void> {
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: env.WEBAPP_URL.replace(/\\/$/, "") + "/tg", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "inline_query"], drop_pending_updates: false })
+    });
+    if (!response.ok) console.error("Telegram webhook inline update setup failed", response.status, (await response.text()).slice(0, 500));
+  } catch (error) { console.error("Telegram webhook inline update setup failed", error); }
+}
 async function handleInlineQuery(env: Env, query: any): Promise<void> {
   const queryId = String(query?.id || "");
   if (!queryId) return;
@@ -1891,6 +1900,7 @@ async function webhook(req: Request, env: Env) {
     return new Response("ok");
   }
   if (msg?.text?.startsWith("/start") && msg.chat?.type === "private") {
+    await tgEnableInlineUpdates(env);
     const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && arg !== "group_menu" && /^\w+$/.test(arg) ? `?join=${arg}` : "");
     await tgSetMenuButton(env, msg.chat.id);
     await tgSetCommands(env, msg.chat.id);
