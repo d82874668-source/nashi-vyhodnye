@@ -663,6 +663,21 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   throw new HttpErr(404, "Не найдено");
 }
 
+async function tgSetMenuButton(env: Env, chat: number): Promise<boolean> {
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/setChatMenuButton`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chat,
+        menu_button: { type: "web_app", text: "Открыть приложение", web_app: { url: env.WEBAPP_URL } }
+      })
+    });
+    if (!r.ok) return false;
+    const data: any = await r.json();
+    return data.ok === true;
+  } catch { return false; }
+}
+
 async function tgSend(env: Env, chat: number, text: string, markup?: unknown): Promise<boolean> {
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
@@ -696,9 +711,10 @@ async function webhook(req: Request, env: Env) {
     await tgSend(env, msg.chat.id, `Проверка завершена. Доставлено: ${sent}. Не доставлено: ${failed}. Получатели — участники пары с включёнными уведомлениями.`);
     return new Response("ok");
   }
-  if (msg?.text?.startsWith("/start")) {
+  if (msg?.text?.startsWith("/start") && msg.chat?.type === "private") {
     const arg = msg.text.split(" ")[1]; const url = env.WEBAPP_URL + (arg && /^\w+$/.test(arg) ? `?join=${arg}` : "");
-    await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
+    await tgSetMenuButton(env, msg.chat.id);
+    await tgSend(env, msg.chat.id, "Привет! Планируйте выходные вместе.\n\nТеперь приложение всегда доступно через кнопку «Открыть приложение» в меню чата — команду /start каждый раз вводить не нужно.", { inline_keyboard: [[{ text: "Открыть «Наши выходные»", web_app: { url } }]] });
   }
   return new Response("ok");
 }
