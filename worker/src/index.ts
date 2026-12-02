@@ -685,6 +685,15 @@ function formatTelegramText(text: string): string {
     .trim();
 }
 
+async function tgChatAction(env: Env, chat: number, action: string = "typing"): Promise<void> {
+  try {
+    await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendChatAction`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chat, action })
+    });
+  } catch (error) { console.warn("Telegram chat action failed", error); }
+}
+
 async function tgSend(env: Env, chat: number, text: string, markup?: unknown): Promise<boolean> {
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
@@ -986,7 +995,10 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
   if(!lock.meta.changes)return true;
   try {
+    const startedAt = Date.now();
+    await tgChatAction(env, msg.chat.id, "typing");
     const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
+    console.info("Couple group assistant completed", { duration_ms: Date.now() - startedAt });
     await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
   } catch(error) {
     await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
@@ -1022,7 +1034,10 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
     return true;
   }
   try {
+    const startedAt = Date.now();
+    await tgChatAction(env, Number(msg.chat.id), "typing");
     const answer = await chatAssistantReply(env, Number(msg.chat.id), Number(user.pair_id), Number(msg.from.id), String(msg.from.first_name || user.name || "").slice(0, 80), question.slice(0, 1500));
+    console.info("Private assistant completed", { duration_ms: Date.now() - startedAt, voice: isVoice });
     await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\\n\\n" : "") + answer);
   } catch (error) {
     // Release the update lock if an unexpected database/runtime error interrupted processing.
