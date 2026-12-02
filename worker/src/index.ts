@@ -321,8 +321,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const near = curated.filter(p=>distance(c.lat,c.lon,p.lat,p.lon)<=15000).map(p=>({id:p.id,name:p.name,address:p.address||"Адрес не указан",lat:p.lat,lon:p.lon,category:p.category,description:p.description||"",hours:"Нет данных",map:p.website||"https://www.openstreetmap.org/?mlat="+p.lat+"&mlon="+p.lon,source:"curated"}));
       const merged: any[] = [];
       for (const place of [...near, ...found]) {
-        const name = String(place.name || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("ru");
-        const duplicate = merged.some(existing => String(existing.name || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase("ru") === name && distance(existing.lat, existing.lon, place.lat, place.lon) <= 120);
+        const name = String(place.name || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("ru");
+        const duplicate = merged.some(existing => String(existing.name || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("ru") === name && distance(existing.lat, existing.lon, place.lat, place.lon) <= 120);
         if (name && !duplicate) merged.push(place);
       }
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "places", category, city: pair?.city, count: merged.length });
