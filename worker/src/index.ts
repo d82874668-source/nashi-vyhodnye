@@ -198,8 +198,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const lat = num(body.lat), lon = num(body.lon);
       if (!CATS[category]) throw new HttpErr(400, "Выберите категорию из списка");
       if (lat == null || lon == null || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new HttpErr(400, "Укажите корректные координаты");
-      const r = await db.prepare("INSERT INTO admin_places(name,category,city,address,lat,lon,description,website,active) VALUES(?,?,?,?,?,?,?,?,?)")
-        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),body.active === false ? 0 : 1).run();
+      const r = await db.prepare("INSERT INTO admin_places(name,category,city,address,lat,lon,description,website,image_url,active) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),str(body.image_url,500),body.active === false ? 0 : 1).run();
       return json({ ok: true, id: r.meta.last_row_id });
     }
     if (m === "PUT" && (g = path.match(/^\/admin\/places\/(\d+)$/))) {
@@ -207,8 +207,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       const lat = num(body.lat), lon = num(body.lon);
       if (!CATS[category]) throw new HttpErr(400, "Выберите категорию из списка");
       if (lat == null || lon == null || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new HttpErr(400, "Укажите корректные координаты");
-      const r = await db.prepare("UPDATE admin_places SET name=?,category=?,city=?,address=?,lat=?,lon=?,description=?,website=?,active=?,updated_at=datetime('now') WHERE id=?")
-        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),body.active === false ? 0 : 1,id).run();
+      const r = await db.prepare("UPDATE admin_places SET name=?,category=?,city=?,address=?,lat=?,lon=?,description=?,website=?,image_url=?,active=?,updated_at=datetime('now') WHERE id=?")
+        .bind(name,category,city,str(body.address,180),lat,lon,str(body.description,500),str(body.website,240),str(body.image_url,500),body.active === false ? 0 : 1,id).run();
       if (!r.meta.changes) throw new HttpErr(404,"Место не найдено");
       return json({ ok: true });
     }
@@ -316,9 +316,9 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const pair: any = await db.prepare("SELECT city FROM pairs WHERE id=?").bind(pairOf(u)).first();
     try {
       const found = await places(category, c.lat, c.lon);
-      const curated: any[] = (await db.prepare("SELECT id,name,category,city,address,lat,lon,description,website FROM admin_places WHERE active=1 AND category=? AND lower(city)=lower(?)").bind(category,pair?.city || "").all()).results;
+      const curated: any[] = (await db.prepare("SELECT id,name,category,city,address,lat,lon,description,website,image_url FROM admin_places WHERE active=1 AND category=? AND lower(city)=lower(?)").bind(category,pair?.city || "").all()).results;
       const distance = (a:number,b:number,x:number,y:number) => { const rad=(v:number)=>v*Math.PI/180, d1=rad(x-a),d2=rad(y-b),h=Math.sin(d1/2)**2+Math.cos(rad(a))*Math.cos(rad(x))*Math.sin(d2/2)**2; return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h)); };
-      const near = curated.filter(p=>distance(c.lat,c.lon,p.lat,p.lon)<=15000).map(p=>({id:p.id,name:p.name,address:p.address||"Адрес не указан",lat:p.lat,lon:p.lon,category:p.category,description:p.description||"",hours:"Нет данных",map:p.website||"https://www.openstreetmap.org/?mlat="+p.lat+"&mlon="+p.lon,source:"curated"}));
+      const near = curated.filter(p=>distance(c.lat,c.lon,p.lat,p.lon)<=15000).map(p=>({id:p.id,name:p.name,address:p.address||"Адрес не указан",lat:p.lat,lon:p.lon,category:p.category,description:p.description||"",image_url:p.image_url||"",hours:"Нет данных",map:p.website||"https://www.openstreetmap.org/?mlat="+p.lat+"&mlon="+p.lon,source:"curated"}));
       const merged: any[] = [];
       for (const place of [...near, ...found]) {
         const name = String(place.name || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("ru");
