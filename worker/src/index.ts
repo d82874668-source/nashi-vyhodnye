@@ -58,7 +58,7 @@ async function readAdminConfig(db: D1Database) {
 
 const CATS: Record<string, string> = {
   bowling: '["leisure"="bowling_alley"]', billiards: '["sport"="billiards"]', cinema: '["amenity"="cinema"]', karaoke: '["amenity"="karaoke_box"]',
-  karting: '["sport"="karting"]', pc_club: '["leisure"="internet_cafe"]', spa: '["leisure"="sauna"]', ice_rink: '["leisure"="ice_rink"]',
+  karting: '["sport"="karting"]', pc_club: '["amenity"="internet_cafe"]|["leisure"="internet_cafe"]', spa: '["leisure"="spa"]|["amenity"="spa"]', ice_rink: '["leisure"="ice_rink"]',
   restaurant: '["amenity"="restaurant"]', cafe: '["amenity"="cafe"]', paintball: '["sport"="paintball"]', mini_golf: '["leisure"="miniature_golf"]',
   water_park: '["leisure"="water_park"]', park: '["leisure"="park"]', tennis: '["sport"="tennis"]', table_tennis: '["sport"="table_tennis"]',
   pottery: '["craft"="pottery"]', arcade: '["leisure"="amusement_arcade"]', quad_bikes: '["sport"="quad"]',
@@ -66,8 +66,8 @@ const CATS: Record<string, string> = {
   horse_riding: '["leisure"="horse_riding"]', climbing: '["sport"="climbing"]', ropes_course: '["leisure"="ropes_course"]',
   trampoline_park: '["leisure"="trampoline_park"]', escape_room: '["leisure"="escape_game"]', laser_tag: '["sport"="laser_tag"]',
   adventure_park: '["leisure"="adventure_park"]', theme_park: '["tourism"="theme_park"]', museum: '["tourism"="museum"]',
-  indoor_playground: '["leisure"="indoor_play"]', spa_center: '["leisure"="spa"]', sauna: '["leisure"="sauna"]',
-  bathhouse: '["amenity"="public_bath"]', massage: '["shop"="massage"]', bar: '["amenity"="bar"]',
+  indoor_playground: '["leisure"="indoor_play"]', spa_center: '["leisure"="spa"]|["amenity"="spa"]', sauna: '["leisure"="sauna"]|["amenity"="sauna"]',
+  bathhouse: '["amenity"="public_bath"]|["building"="public_bath"]', massage: '["shop"="massage"]|["healthcare"="massage"]', bar: '["amenity"="bar"]',
   pub: '["amenity"="pub"]', nightclub: '["amenity"="nightclub"]', wine_bar: '["amenity"="bar"][\"bar\"=\"wine\"]',
   hookah_lounge: '["amenity"="hookah"]', brewery: '["craft"="brewery"]'
 };
@@ -102,7 +102,12 @@ function weatherDescription(code: number): string {
 }
 async function places(cat: string, lat: number, lon: number, radius = 15000, limit = 50) {
   if (!CATS[cat]) throw new HttpErr(400, "Неизвестная категория");
-  const q = `[out:json][timeout:20];nwr${CATS[cat]}(around:${Math.max(1000, Math.min(50000, radius))},${lat},${lon});out center ${Math.max(1, Math.min(100, limit))};`;
+  const safeRadius = Math.max(1000, Math.min(50000, radius));
+  const safeLimit = Math.max(1, Math.min(100, limit));
+  // A venue may be mapped with different valid OSM tags. Query all aliases in one bounded union.
+  const selectors = CATS[cat].split("|").map(x => x.trim()).filter(Boolean);
+  const statements = selectors.map(selector => `nwr${selector}(around:${safeRadius},${lat},${lon});`).join("");
+  const q = `[out:json][timeout:20];${selectors.length > 1 ? `(${statements});` : statements}out center ${safeLimit};`;
   // Try independent Overpass instances. The main public endpoint can throttle or shed load;
   // Asia-specific mirror improves coverage for Baku. Keep requests sequential and bounded.
   const endpoints = [
