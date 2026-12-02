@@ -701,6 +701,42 @@ async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number
   } catch { return false; }
 }
 
+async function transcribeTelegramVoice(env: Env, voice: any): Promise<string> {
+  if (!env.OPENAI_API_KEY) throw new Error("Распознавание голосовых пока не настроено: нужен ключ OpenAI для транскрибации.");
+  const fileId = String(voice?.file_id || "");
+  const fileSize = Number(voice?.file_size || 0);
+  const duration = Number(voice?.duration || 0);
+  if (!fileId) throw new Error("Не удалось получить голосовое сообщение.");
+  if (duration > 180) throw new Error("Голосовое длиннее трёх минут. Отправьте, пожалуйста, короткую запись.");
+  if (fileSize > 20 * 1024 * 1024) throw new Error("Файл слишком большой для распознавания.");
+  const fileInfoResponse = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
+  if (!fileInfoResponse.ok) throw new Error("Telegram не смог подготовить голосовое сообщение.");
+  const fileInfo: any = await fileInfoResponse.json();
+  const filePath = fileInfo?.result?.file_path;
+  if (!fileInfo?.ok || !filePath) throw new Error("Не удалось получить файл голосового сообщения.");
+  const audioResponse = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${filePath}`);
+  if (!audioResponse.ok) throw new Error("Не удалось скачать голосовое сообщение из Telegram.");
+  const audioBlob = await audioResponse.blob();
+  if (audioBlob.size > 20 * 1024 * 1024) throw new Error("Файл слишком большой для распознавания.");
+  const form = new FormData();
+  form.append("file", new File([audioBlob], "telegram-voice.ogg", { type: audioBlob.type || "audio/ogg" }));
+  form.append("model", "gpt-4o-mini-transcribe");
+  form.append("language", "ru");
+  form.append("prompt", "Русская разговорная речь. Темы: планы пары, выходные, даты, время, места, кафе, прогулки, напоминания.");
+  const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST", headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form, signal: AbortSignal.timeout(45000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.warn("Voice transcription failed", response.status, detail.slice(0, 400));
+    throw new Error(response.status === 401 ? "Ключ распознавания недействителен. Проверьте OPENAI_API_KEY." : "Не получилось распознать голосовое. Попробуйте ещё раз или отправьте текстом.");
+  }
+  const result: any = await response.json();
+  const transcript = String(result?.text || "").trim();
+  if (!transcript) throw new Error("В голосовом не удалось разобрать речь. Попробуйте записать ещё раз.");
+  return transcript.slice(0, 1500);
+}
+
 function tgCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
   return String(((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0).slice(0, 8).padStart(8, "0");
@@ -877,8 +913,9 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
 }
 
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
-  const text = String(msg?.text || msg?.caption || "").trim();
-  if (!text || msg.chat?.type === "private" || msg.from?.is_bot || !msg.from?.id) return false;
+  let text = String(msg?.text || msg?.caption || "").trim();
+  const voice = msg?.voice;
+  if ((!text && !voice) || msg.chat?.type === "private" || msg.from?.is_bot || !msg.from?.id) return false;
   const command = text.match(/^\/linkchat(?:@\w+)?(?:\s+(\d{8}))?\s*$/i);
   if (command) {
     if (!command[1]) { await tgChatSend(env,msg.chat.id,"Чтобы подключить этот чат, сначала напишите мне в личные сообщения команду /linkchat. Я выдам одноразовый код, который нужно отправить здесь: /linkchat 12345678."); return true; }
@@ -898,6 +935,15 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const username = String(env.BOT_USERNAME || "").toLowerCase();
   const mention = !!username && text.toLowerCase().includes("@"+username);
   const repliedToBot = String(msg.reply_to_message?.from?.username || "").toLowerCase() === username;
+  if (voice && !mention && !repliedToBot) return false;
+  if (voice) {
+    try {
+      text = await transcribeTelegramVoice(env, voice);
+    } catch (error) {
+      await tgChatSend(env,msg.chat.id,error instanceof Error ? error.message : "Не получилось распознать голосовое.",msg.message_id);
+      return true;
+    }
+  }
   const automaticTask = extractGroupTask(text);
   if (!mention && !repliedToBot && !automaticTask && !/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) return false;
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
@@ -926,7 +972,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     return true;
   }
   const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
-  await tgChatSend(env,msg.chat.id,answer,msg.message_id);
+  await tgChatSend(env,msg.chat.id,voice ? "Распознала: «"+clean.slice(0,500)+"»\\n\\n"+answer : answer,msg.message_id);
   return true;
 }
 
