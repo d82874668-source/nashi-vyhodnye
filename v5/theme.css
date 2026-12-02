@@ -1065,3 +1065,29 @@ body{background:radial-gradient(ellipse at 12% 0%,color-mix(in srgb,var(--sage) 
 
 :root[data-theme="dark"] .day.vacationday{background:#514265;color:#f0e4ff;border-color:#826ba0}
 :root[data-theme="dark"] .day.customday{background:#59453a;color:#ffeadc;border-color:#96735d}
+
+
+/* Branded first-load screen */
+.app-splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:32px 22px calc(32px + env(safe-area-inset-bottom));overflow:hidden;background:radial-gradient(ellipse at 50% 28%,#e6ece3 0%,transparent 48%),linear-gradient(145deg,#f7f5ef 0%,#eeeee6 100%);color:#29352f;opacity:1;visibility:visible;transition:opacity .42s ease,visibility .42s ease}
+.app-splash.is-leaving{opacity:0;visibility:hidden;pointer-events:none}
+.splash-inner{display:flex;flex-direction:column;align-items:center;text-align:center;transform:translateY(-2vh);animation:splash-rise .75s cubic-bezier(.2,.7,.2,1) both}
+.splash-mark{position:relative;width:76px;height:76px;display:grid;place-items:center;margin-bottom:28px;border:1px solid #d8dfd4;border-radius:25px;background:rgba(255,253,249,.8);box-shadow:0 14px 38px #344c3d10}
+.splash-mark span{font:600 37px/1 Manrope,Arial,sans-serif;color:#456653}
+.splash-mark i{position:absolute;width:11px;height:11px;right:11px;bottom:10px;border-radius:50%;background:#c28d75;box-shadow:0 0 0 4px #c28d7522}
+.splash-kicker{font:700 9px/1.4 "DM Sans",Arial,sans-serif;letter-spacing:2.4px;color:#7d897d}
+.splash-title{margin-top:12px;font:600 clamp(35px,9vw,49px)/1.05 Manrope,Arial,sans-serif;letter-spacing:-2.4px;color:#304238}
+.splash-title em{font-family:Georgia,serif;font-weight:400;color:#718b77;letter-spacing:-1.8px}
+.splash-subtitle{margin:13px 0 34px;font:400 13px/1.5 "DM Sans",Arial,sans-serif;color:#7c857b;letter-spacing:.15px}
+.splash-loader{width:112px;height:3px;overflow:hidden;border-radius:4px;background:#dfe5dc}
+.splash-loader span{display:block;width:42%;height:100%;border-radius:4px;background:#78927e;animation:splash-progress 1.25s ease-in-out infinite}
+.splash-caption{margin-top:13px;font:500 10px/1.4 "DM Sans",Arial,sans-serif;color:#8a9288;letter-spacing:.2px}
+.splash-footer{position:absolute;bottom:calc(23px + env(safe-area-inset-bottom));left:16px;right:16px;text-align:center;font:600 8px/1.4 "DM Sans",Arial,sans-serif;letter-spacing:2px;color:#9aa197}
+@keyframes splash-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(-2vh)}}
+@keyframes splash-progress{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media(prefers-reduced-motion:reduce){.app-splash,.splash-inner{animation:none;transition:none}.splash-loader span{animation:none;width:65%}}
+html[data-theme="dark"] .app-splash{background:radial-gradient(ellipse at 50% 28%,#484357 0%,transparent 48%),linear-gradient(145deg,#302b3e,#262536);color:#f3eef8}
+html[data-theme="dark"] .splash-mark{background:#393448;border-color:#5b536b}
+html[data-theme="dark"] .splash-mark span,html[data-theme="dark"] .splash-title{color:#f1eaf2}
+html[data-theme="dark"] .splash-title em{color:#b6c7b4}
+html[data-theme="dark"] .splash-kicker,html[data-theme="dark"] .splash-subtitle,html[data-theme="dark"] .splash-caption,html[data-theme="dark"] .splash-footer{color:#c4bbcf}
+html[data-theme="dark"] .splash-loader{background:#575166}
