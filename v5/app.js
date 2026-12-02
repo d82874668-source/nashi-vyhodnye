@@ -113,7 +113,7 @@ function renderFreeWindows(){
 }
 function renderMultiMonth(){
  const host=$('#multiMonth');if(!host)return;host.innerHTML='';
- const base=new Date(state.month.getFullYear(),state.month.getMonth(),1),weekdays=['П','В','С','Ч','П','С','В'];
+ const base=new Date(state.month.getFullYear(),state.month.getMonth()+1,1),weekdays=['П','В','С','Ч','П','С','В'];
  const key=document.createElement('div');key.className='mini-calendar-legend';key.setAttribute('aria-label','Обозначения графика');
  key.innerHTML='<span class="mini-key-off"><i></i><b>Вых.</b> — выходной</span><span class="mini-key-work"><i></i><b>См.</b> — смена</span><span class="mini-key-vacation"><i></i><b>Отп.</b> — отпуск</span><span class="mini-key-custom"><i></i><b>Изм.</b> — вручную</span>';host.append(key);
  for(let offset=0;offset<3;offset++){
