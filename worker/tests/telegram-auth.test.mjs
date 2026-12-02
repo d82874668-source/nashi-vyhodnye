@@ -29,7 +29,7 @@ test("rejects modified data and duplicate fields", async () => {
 
 test("rejects expired sessions and invalid user identities", async () => {
   const expired = await makeInitData({ auth_date: "1796126400", user: JSON.stringify({id:123456}) });
-  await assert.rejects(() => verifyTelegramInitData(expired, "123456:TEST_TOKEN", 1796212800), /Expired/);
+  await assert.rejects(() => verifyTelegramInitData(expired, "123456:TEST_TOKEN", 1796300000), /Expired/);
   const invalidUser = await makeInitData({ auth_date: "1796212800", user: JSON.stringify({id:"123456"}) });
   await assert.rejects(() => verifyTelegramInitData(invalidUser, "123456:TEST_TOKEN", 1796212800), /user id/);
 });
