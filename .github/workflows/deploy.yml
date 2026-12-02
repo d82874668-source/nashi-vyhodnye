@@ -41,6 +41,8 @@ jobs:
           npm audit --audit-level=high
       - name: TypeScript check
         run: cd worker && npm run check
+      - name: Worker regression tests
+        run: cd worker && npm test
       - name: Frontend syntax and embed check
         run: cd worker && npm run check:frontend
       - name: Apply D1 migrations and deploy
