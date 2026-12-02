@@ -90,7 +90,8 @@ function renderNext(){
 function dayWord(n){const m10=n%10,m100=n%100;return m100>=11&&m100<=14?'дней':m10===1?'день':m10>=2&&m10<=4?'дня':'дней'}
 function typeOf(d){const saved=state.calendar.find(x=>x.day===iso(d));if(saved)return saved.status;const [y,m,day]=cycleStart().split('-').map(Number);const startUtc=Date.UTC(y,m-1,day),dateUtc=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const diff=Math.round((dateUtc-startUtc)/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
-async function loadCalendar(){const first=new Date(state.month.getFullYear(),state.month.getMonth(),1);state.calendar=await api('/calendar?today='+iso(first)+'&days=120')}
+let calendarRequestId=0;
+async function loadCalendar(){const requestId=++calendarRequestId,first=new Date(state.month.getFullYear(),state.month.getMonth(),1);try{const result=await api('/calendar?today='+iso(first)+'&days=120');if(requestId===calendarRequestId)state.calendar=result;return state.calendar}catch(error){if(requestId!==calendarRequestId)return state.calendar;throw error}}
 function renderCalendarPlans(){
  const host=$('#calendarDayPlans');if(!host)return;
  const day=iso(state.selected),items=state.plans.filter(p=>p.day===day);
