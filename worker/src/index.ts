@@ -580,6 +580,14 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (photo && !photo.startsWith("data:image/") && !/^https:\/\//i.test(photo)) throw new HttpErr(400, "Для фотографии укажите ссылку HTTPS или загрузите файл");
     await db.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?,?,?,?,?,?,?)").bind(pairOf(u), str(body.title, 120, true), body.day, rt, str(body.comment, 1000), str(body.place,120), photo).run(); return json({ ok: true });
   }
+  if (m === "PUT" && (g = path.match(/^\/memories\/(\d+)$/))) {
+    const id=Number(g[1]), rt=Number(body.rating), photo=str(body.photo,180000);
+    if(!isDay(body.day)||!(rt>=1&&rt<=5))throw new HttpErr(400,"Некорректные данные");
+    if(photo&&!photo.startsWith("data:image/")&&!/^https:\/\//i.test(photo))throw new HttpErr(400,"Некорректная фотография");
+    const result=await db.prepare("UPDATE memories SET title=?,day=?,rating=?,comment=?,place=?,photo=? WHERE id=? AND pair_id=?").bind(str(body.title,120,true),body.day,rt,str(body.comment,1000),str(body.place,120),photo,id,pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Воспоминание не найдено");
+    return json({ok:true});
+  }
   if (m === "DELETE" && (g = path.match(/^\/memories\/(\d+)$/))) {
     const result = await db.prepare("DELETE FROM memories WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
     if (!result.meta.changes) throw new HttpErr(404,"Воспоминание не найдено");
@@ -591,6 +599,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const title=str(body.title,120,true), remind=Math.max(0,Math.min(30,Number(body.remind_days)||0));
     const result=await db.prepare("INSERT INTO important_dates(pair_id,title,event_date,repeat_yearly,remind_days,created_by) VALUES(?,?,?,?,?,?)").bind(pairOf(u),title,body.event_date,body.repeat_yearly?1:0,remind,u.tg_id).run();
     return json({ok:true,id:result.meta.last_row_id});
+  }
+  if (m === "PUT" && (g=path.match(/^\/important-dates\/(\d+)$/))) {
+    if(!isDay(body.event_date))throw new HttpErr(400,"Укажите корректную дату");
+    const remind=Math.max(0,Math.min(30,Number(body.remind_days)||0));
+    const result=await db.prepare("UPDATE important_dates SET title=?,event_date=?,repeat_yearly=?,remind_days=? WHERE id=? AND pair_id=?").bind(str(body.title,120,true),body.event_date,body.repeat_yearly?1:0,remind,Number(g[1]),pairOf(u)).run();
+    if(!result.meta.changes)throw new HttpErr(404,"Дата не найдена");
+    return json({ok:true});
   }
   if (m === "DELETE" && (g=path.match(/^\/important-dates\/(\d+)$/))) {
     const result=await db.prepare("DELETE FROM important_dates WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
