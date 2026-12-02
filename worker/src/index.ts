@@ -1143,7 +1143,10 @@ async function transcribeTelegramVoice(env: Env, voice: any): Promise<string> {
   const audioBlob = await audioResponse.blob();
   if (audioBlob.size > 20 * 1024 * 1024) throw new Error("Файл слишком большой для распознавания.");
   const form = new FormData();
-  const suppliedName = String(voice?.file_name || "").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);\n  const extension = suppliedName.includes(".") ? suppliedName.split(".").pop() : (String(voice?.mime_type || audioBlob.type || "audio/ogg").includes("mpeg") ? "mp3" : String(voice?.mime_type || audioBlob.type || "").includes("mp4") ? "m4a" : "ogg");\n  form.append("file", new File([audioBlob], suppliedName || `telegram-audio.${extension}`, { type: voice?.mime_type || audioBlob.type || "audio/ogg" }));
+  const suppliedName = String(voice?.file_name || "").replace(/[^a-z0-9._-]/gi, "_").slice(0, 100);
+  const mimeType = String(voice?.mime_type || audioBlob.type || "audio/ogg");
+  const extension = suppliedName.includes(".") ? suppliedName.split(".").pop() : (mimeType.includes("mpeg") ? "mp3" : mimeType.includes("mp4") ? "m4a" : "ogg");
+  form.append("file", new File([audioBlob], suppliedName || `telegram-audio.${extension}`, { type: mimeType }));
   form.append("model", "gpt-4o-mini-transcribe");
   form.append("language", "ru");
   form.append("prompt", "Русская разговорная речь. Темы: планы пары, выходные, даты, время, места, кафе, прогулки, напоминания.");
@@ -1592,7 +1595,7 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   const user: any = await env.DB.prepare("SELECT pair_id,name FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
   if (!user?.pair_id) { await tgSend(env, Number(msg.chat.id), "Сначала откройте «Наши выходные» и подключитесь к своей паре. После этого я смогу помогать с планами и голосовыми."); return true; }
   if (isVoice) {
-    try { question = await transcribeTelegramVoice(env, msg.voice); }
+    try { question = await transcribeTelegramVoice(env, msg.voice || msg.audio); }
     catch (error) { await tgSend(env, Number(msg.chat.id), error instanceof Error ? error.message : "Не получилось распознать голосовое. Попробуйте ещё раз."); return true; }
   }
   const messageId = Number(msg.message_id || 0);
