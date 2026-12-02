@@ -1217,9 +1217,17 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   if (capturedPreference) {
     if (capturedPreference.kind === "budget") await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND kind='budget'").bind(pairId).run();
     await db.prepare("INSERT OR IGNORE INTO couple_preferences(pair_id,kind,value,created_by) VALUES(?,?,?,?)").bind(pairId,capturedPreference.kind,capturedPreference.value,tgId).run();
-    await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40)").bind(pairId,pairId).run();
-    const labels: Record<string,string> = {like:"Предпочтение",dislike:"Не нравится",visited:"Уже посещали",budget:"Бюджет",avoid:"Не предлагать"};
-    return "Запомнила для ваших общих рекомендаций: «" + labels[capturedPreference.kind] + " — " + capturedPreference.value + "». Буду учитывать это при подборе идей.";
+    if (capturedPreference.kind === "decision") {
+      await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND kind='decision' AND id NOT IN (SELECT id FROM couple_preferences WHERE pair_id=? AND kind='decision' ORDER BY created_at DESC,id DESC LIMIT 10)").bind(pairId,pairId).run();
+    }
+    await db.prepare("DELETE FROM couple_preferences WHERE pair_id=? AND id NOT IN (SELECT id FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 60)").bind(pairId,pairId).run();
+    const labels: Record<string,string> = {like:"Нравится",dislike:"Не нравится",visited:"Уже посещали",budget:"Бюджет",avoid:"Не предлагать",decision:"Договорённость пары"};
+    const author = String(userName || "Участник").trim().slice(0,60);
+    const savedBy = author ? " (со слов: " + author + ")" : "";
+    const confirmation = capturedPreference.kind === "decision"
+      ? "Сохранила вашу договорённость: «" + capturedPreference.value + "». Это заметка о решении, сама по себе она не меняет календарь или планы."
+      : "Запомнила для ваших общих рекомендаций: «" + labels[capturedPreference.kind] + " — " + capturedPreference.value + "»" + savedBy + ". Буду учитывать это дальше.";
+    return confirmation;
   }
   const pair: any = await db.prepare("SELECT city,start_date,lat,lon FROM pairs WHERE id=?").bind(pairId).first();
   if (!pair) return "Не удалось найти ваше общее пространство. Переподключите чат командой /linkchat.";
@@ -1233,7 +1241,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,place,day,rating,comment FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 12").bind(pairId).all(),
     db.prepare("SELECT cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? ORDER BY cm.id DESC LIMIT 24").bind(String(chatId)).all(),
-    db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
+    db.prepare("SELECT kind,value,created_by,created_at FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 60").bind(pairId).all(),
     db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
     db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost,created_at FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
   ]);
@@ -1394,7 +1402,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
     "Учитывай shared_wishes_and_goals как часть общей памяти: если спрашивают, куда пара хотела сходить, что планировала, о чём мечтает или что уже начала делать, ищи совпадения в желаниях, целях и записях карты желаний. Учитывай статус выполнения и прогресс; не выдавай завершённые желания за будущие планы.",
     "Если просят придумать сюрприз, подарок или особенный вечер, сначала учитывай ближайшие important_dates, предпочтения, бюджет, недавние shared_memories и незавершённые желания. Предлагай 2–4 разных по формату идеи, объясняй, почему они подходят, и не повторяй уже завершённые сюрпризы. Не придумывай конкретные товары, цены, заведения или наличие услуг; если не хватает бюджета, даты или интересов — обозначь допущение и задай один короткий уточняющий вопрос только при необходимости.",
-    "Учитывай couple_preferences как долговременные общие предпочтения пары: что им нравится, что не нравится, какие места они уже посещали, чего не предлагать и какой бюджет указан. Не предлагай повторно посещённые места, если пара явно не попросила вернуться. Не додумывай предпочтения; если бюджет не указан или устарел — уточни.",
+    "Учитывай couple_preferences как долговременную память пары: что нравится, что не нравится, уже посещённые места, запреты на рекомендации, бюджет и сохранённые договорённости. При подборе сначала применяй актуальный бюджет, исключай avoid и dislike, не предлагай повторно visited без просьбы вернуться, а like используй для приоритета подходящих идей. Значения decision — это записанные словами договорённости, а не подтверждённые календарные события: сверяй их с plans и calendar_next_14_days, не выдавай за созданный план и не создавай/меняй события автоматически. Учитывай, кто сообщил факт (created_by), но не приписывай мнение одного участника обоим; предпочтения одного партнёра формулируй как его предпочтение, пока второй не подтвердит. Если новые слова явно обновляют старый бюджет или договорённость, используй более свежую запись. Не додумывай предпочтения и не считай старый бюджет действующим, если он явно привязан к прошедшему событию.",
     "Учитывай place_reviews как общую историю оценок конкретных мест по шкале 1–10. Не рекомендуй места с оценкой 1–6, если пара явно не попросила их рассмотреть; при оценках 7–8 предлагай с оговоркой и учитывай комментарий; места с оценкой 9–10 можно выделять как понравившиеся. Не приписывай отзыв одному партнёру — это общая оценка пары.",
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
     "Ты можешь советовать и помогать планировать. Любые слова «выходные», «ближайшие выходные», «суббота-воскресенье» НЕ означают автоматически календарную субботу и воскресенье. Сначала сверяйся с free_days_for_outings и calendar_next_14_days: это реальные свободные даты пары по циклу 2/2, а work_days — рабочие даты. Называй конкретные даты и дни недели только после проверки календаря. Предлагай план только на даты со статусом rest и без уже добавленных планов; не предлагай длительные дневные поездки на work_days. Если свободных дат нет, прямо скажи об этом и предложи уточнить период. Учитывай days_with_existing_plans и не дублируй занятые даты.",
