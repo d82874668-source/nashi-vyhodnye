@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractGroupTask, isTaskIntent } from "../src/task-parser.ts";
-import { extractCoupleHistoryEvent, samePlaceLabel } from "../src/couple-preferences.ts";
+import { extractCoupleHistoryEvent, samePlaceLabel, buildCoupleProfile } from "../src/couple-preferences.ts";
 
 const format = (timestamp) => new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long",
@@ -196,4 +196,31 @@ test("normalizes equivalent place labels without matching ambiguous partial name
   assert.equal(samePlaceLabel("Шумные клубы", "шумный клуб"), true);
   assert.equal(samePlaceLabel("Клуб", "Клуб на набережной"), false);
   assert.equal(samePlaceLabel("Sea Breeze", "Sea Breeze Beach"), false);
+});
+
+
+test("builds a compact couple profile without confusing individual and shared preferences", () => {
+  const profile = buildCoupleProfile({
+    preferences: [
+      { kind: "budget", value: "до 80 манатов", created_by: 101, created_at: "2026-12-02" },
+      { kind: "like", value: "спокойные прогулки", created_by: 101, created_at: "2026-12-01" }
+    ],
+    signals: [
+      { kind: "like", scope: "individual", signal_key: "тихие прогулки", value: "тихие прогулки", created_by: 101, author_name: "Алексей", hits: 1 },
+      { kind: "like", scope: "individual", signal_key: "уютные кафе", value: "уютные кафе", created_by: 101, author_name: "Алексей", hits: 1 },
+      { kind: "like", scope: "individual", signal_key: "уютные кафе", value: "уютные кафе", created_by: 202, author_name: "Мария", hits: 1 }
+    ],
+    reviews: [
+      { name: "Место А", rating: 10, comment: "Красивый вид" },
+      { name: "Место Б", rating: 5, comment: "Было шумно" }
+    ],
+    memories: [{ place: "Место А", day: "2026-11-20", rating: 10, comment: "Понравился вид" }],
+    decisions: [{ event: "rejected", option: "Клуб", reason: "хотелось тишины", author_name: "Алексей" }]
+  });
+  assert.equal(profile.current_budget.value, "до 80 манатов");
+  assert.equal(profile.stable_signals.length, 1);
+  assert.equal(profile.stable_signals[0].scope, "individually_confirmed_by_multiple");
+  assert.deepEqual(profile.stable_signals[0].authors, ["Алексей", "Мария"]);
+  assert.equal(profile.memorable_place_experiences.length, 2);
+  assert.equal(profile.decision_reasons[0].reason, "хотелось тишины");
 });
