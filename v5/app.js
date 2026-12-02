@@ -663,6 +663,7 @@ function initCompactSections(){
  const setSection=(item,open,persist=true)=>{
   item.element.classList.toggle('is-collapsed',!open);
   item.button.setAttribute('aria-expanded',String(open));
+  item.button.setAttribute('aria-label',(open?'Свернуть':'Развернуть')+' раздел');
   item.button.querySelector('span').textContent=open?'Свернуть':'Развернуть';
   if(persist)writeState('nashi-section-'+item.element.id,open?'open':'closed');
   updateGlobal();
