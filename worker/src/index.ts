@@ -722,6 +722,32 @@ async function createChatLinkCode(env: Env, tgId: number) {
   return code ? { code, pairId: user.pair_id } : null;
 }
 
+
+function extractGroupTask(text: string): {title:string; dueAt:number}|null {
+  const raw=text.trim().replace(/@\w+/g,"").trim();
+  if(raw.length<12 || raw.length>500 || /\?\s*$/.test(raw)) return null;
+  if(!/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b/i.test(raw)) return null;
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const get=(t:string)=>Number(parts.find(x=>x.type===t)?.value||0);
+  const target=new Date(Date.UTC(get("year"),get("month")-1,get("day")));
+  const rel=raw.match(/\b(сегодня|завтра|послезавтра)\b/i);
+  let matched=false;
+  if(rel){target.setUTCDate(target.getUTCDate()+(rel[1].toLowerCase()==="завтра"?1:rel[1].toLowerCase()==="послезавтра"?2:0));matched=true;}
+  else {
+    const days:Record<string,number>={воскресенье:0,воскресенья:0,понедельник:1,понедельника:1,вторник:2,вторника:2,среда:3,среды:3,среду:3,четверг:4,четверга:4,пятница:5,пятницы:5,пятницу:5,суббота:6,субботы:6,субботу:6};
+    const wd=raw.match(/\b(?:в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/i);
+    if(wd){let delta=(days[wd[1].toLowerCase()]-target.getUTCDay()+7)%7;if(delta===0)delta=7;target.setUTCDate(target.getUTCDate()+delta);matched=true;}
+  }
+  if(!matched)return null;
+  const title=raw.replace(/\b(нужно|надо|не забудь|не забыть|напомни|поставь напоминание)\b[:,]?/ig,"")
+    .replace(/\b(сегодня|завтра|послезавтра|в\s+)?(воскресенье|воскресенья|понедельник|понедельника|вторник|вторника|среда|среды|среду|четверг|четверга|пятница|пятницы|пятницу|суббота|субботы|субботу)\b/ig,"")
+    .replace(/\s+/g," ").replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/g,"");
+  if(title.length<4)return null;
+  const dueAt=Math.floor(Date.UTC(target.getUTCFullYear(),target.getUTCMonth(),target.getUTCDate(),6,0,0)/1000);
+  if(dueAt<=Math.floor(Date.now()/1000))return null;
+  return {title:title.charAt(0).toLocaleUpperCase("ru")+title.slice(1),dueAt};
+}
+
 async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId: number, userName: string, question: string): Promise<string> {
   const db = env.DB;
   const pair: any = await db.prepare("SELECT city,start_date,lat,lon FROM pairs WHERE id=?").bind(pairId).first();
@@ -813,6 +839,16 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   const clean = text.split("@"+String(env.BOT_USERNAME || "")).join("").trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
   const author = String(msg.from.first_name||"").slice(0,80);
+  const task = extractGroupTask(clean);
+  if(task){
+    await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by,chat_id) VALUES(?,?,?,?,?)").bind(Number(binding.pair_id),task.title,task.dueAt,Number(msg.from.id),String(msg.chat.id)).run();
+    const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(task.dueAt*1000));
+    const answer="Добавила в общие заметки: «"+task.title+"». Напомню в этом чате "+when+". Заметку можно изменить или удалить в приложении.";
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)).run();
+    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer).run();
+    await tgChatSend(env,msg.chat.id,answer,msg.message_id);
+    return true;
+  }
   const answer = await chatAssistantReply(env,msg.chat.id,Number(binding.pair_id),Number(msg.from.id),author,clean);
   await tgChatSend(env,msg.chat.id,answer,msg.message_id);
   return true;
