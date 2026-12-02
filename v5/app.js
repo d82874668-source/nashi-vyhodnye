@@ -91,7 +91,7 @@ function dayWord(n){const m10=n%10,m100=n%100;return m100>=11&&m100<=14?'дне�
 function typeOf(d){const day=iso(d),saved=state.calendar.find(x=>x.day===day);if(saved)return saved.status;const anchor=cycleStart(),parts=anchor.split('-').map(Number);if(parts.length!==3||parts.some(Number.isNaN))return 'work';const startUtc=Date.UTC(parts[0],parts[1]-1,parts[2]),dateUtc=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()),diff=Math.round((dateUtc-startUtc)/86400000);return ((diff%4)+4)%4<2?'work':'rest'}
 function nextOff(){for(let i=0;i<90;i++){const x=new Date();x.setDate(x.getDate()+i);if(typeOf(x)==='rest'||typeOf(x)==='vacation')return x}return today()}
 let calendarRequestId=0;
-async function loadCalendar(){const requestId=++calendarRequestId,first=new Date(state.month.getFullYear(),state.month.getMonth(),1);try{const result=await api('/calendar?today='+iso(first)+'&days=400');if(requestId===calendarRequestId)state.calendar=result;return state.calendar}catch(error){if(requestId!==calendarRequestId)return state.calendar;throw error}}
+async function loadCalendar(){const requestId=++calendarRequestId,first=new Date(state.month.getFullYear(),state.month.getMonth(),1),current=new Date(today().getFullYear(),today().getMonth(),today().getDate()),rangeStart=new Date(Math.min(first.getTime(),current.getTime()));try{const result=await api('/calendar?today='+iso(rangeStart)+'&days=400');if(requestId===calendarRequestId)state.calendar=result;return state.calendar}catch(error){if(requestId!==calendarRequestId)return state.calendar;throw error}}
 function renderCalendarPlans(){
  const host=$('#calendarDayPlans');if(!host)return;
  const day=iso(state.selected),items=state.plans.filter(p=>p.day===day);
