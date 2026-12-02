@@ -67,7 +67,7 @@ function optimizeDayRoute(day: any, origin: any) {
   return { ...day, items: ordered };
 }
 
-type KatyushaPlace = { id:number; title:string; description?:string|null; category:string; latitude:number; longitude:number; image?:string|null; region?:string|null; city?:string|null; address?:string|null; opening_hours?:string|null; website?:string|null; status?:string; verification_status?:string; is_approx?:boolean };
+type KatyushaPlace = { id:number; title:string; description?:string|null; category:string; latitude:number; longitude:number; image?:string|null; region?:string|null; city?:string|null; address?:string|null; opening_hours?:string|null; website?:string|null; map_url?:string|null; status?:string; verification_status?:string; is_approx?:boolean };
 let katyushaCatalogCache: { expiresAt:number; places:KatyushaPlace[] } | null = null;
 async function loadKatyushaCatalog(): Promise<KatyushaPlace[]> {
   if (katyushaCatalogCache && katyushaCatalogCache.expiresAt > Date.now()) return katyushaCatalogCache.places;
