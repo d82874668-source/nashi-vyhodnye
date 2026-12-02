@@ -638,8 +638,14 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
             if (pref === "calm" && ["spa","spa_center","sauna","bathhouse","massage","museum","aquarium","cinema","pottery"].includes(venue.category)) score += 2;
             if (prefersLowCost && venue.fee === "бесплатно") score += 4;
             if (prefersLowCost && venue.fee && venue.fee !== "бесплатно") score -= 1;
+            const review = coupleReviews.find((entry: any) => normalizePreference(entry.name) === normalizePreference(venue.name));
+            if (review && Number(review.rating) >= 9) score += 4;
+            else if (review && Number(review.rating) >= 8) score += 2;
             if (venue.verification_status === "verified") score += 1;
             if (venue.is_approx) score -= 1;
+            const distanceKm = haversineKm({ lat: c.lat, lon: c.lon }, { lat: Number(venue.lat), lon: Number(venue.lon) });
+            if (distanceKm !== null && distanceKm <= 5) score += 2;
+            else if (distanceKm !== null && distanceKm <= 10) score += 1;
             return { venue, score, index };
           }).sort((a, b) => b.score - a.score || a.index - b.index).map(x => x.venue);
           // Complete thin AI plans with distinct real venues instead of leaving empty dayparts.
