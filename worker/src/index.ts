@@ -119,6 +119,10 @@ async function places(cat: string, lat: number, lon: number, radius = 15000, lim
     "https://overpass.kumi.systems/api/interpreter"
   ];
   let elements: any[] = [];
+  const seenElements = new Set<string>();
+  // A small result from one mirror does not mean the search is complete.
+  // Consult another mirror until we have a useful shortlist, then deduplicate OSM objects.
+  const targetCount = Math.min(5, safeLimit);
   for (const endpoint of endpoints) {
     try {
       const r = await fetch(endpoint, {
@@ -134,7 +138,14 @@ async function places(cat: string, lat: number, lon: number, radius = 15000, lim
       });
       if (!r.ok) continue;
       const data = await r.json() as any;
-      if (Array.isArray(data.elements) && data.elements.length) { elements = data.elements; break; }
+      if (!Array.isArray(data.elements)) continue;
+      for (const element of data.elements) {
+        const key = String(element.type || "object") + "/" + String(element.id ?? JSON.stringify(element));
+        if (seenElements.has(key)) continue;
+        seenElements.add(key);
+        elements.push(element);
+      }
+      if (elements.length >= targetCount) break;
     } catch { /* try the next independent Overpass instance */ }
   }
   return elements.flatMap((e: any) => {
