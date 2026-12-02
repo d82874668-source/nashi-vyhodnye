@@ -835,17 +835,19 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   }
   const pair: any = await db.prepare("SELECT city,start_date,lat,lon FROM pairs WHERE id=?").bind(pairId).first();
   if (!pair) return "Не удалось найти ваше общее пространство. Переподключите чат командой /linkchat.";
+  await db.prepare("CREATE TABLE IF NOT EXISTS wishmap_items (id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '', category TEXT DEFAULT '', target_date TEXT, image_url TEXT DEFAULT '', progress INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL DEFAULT 0, claimed INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const todayParts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const part=(type:string)=>todayParts.find(x=>x.type===type)?.value||"";
   const today = part("year")+"-"+part("month")+"-"+part("day");
-  const [plans, notes, dates, memories, recent, preferences, placeReviews] = await Promise.all([
+  const [plans, notes, dates, memories, recent, preferences, placeReviews, sharedWishes] = await Promise.all([
     db.prepare("SELECT day,title,note,status FROM plans WHERE pair_id=? AND day>=? ORDER BY day LIMIT 20").bind(pairId,today).all(),
     db.prepare("SELECT title,due_at,completed FROM notes WHERE pair_id=? AND completed=0 ORDER BY due_at LIMIT 8").bind(pairId).all(),
     db.prepare("SELECT title,event_date,repeat_yearly FROM important_dates WHERE pair_id=? ORDER BY event_date LIMIT 8").bind(pairId).all(),
-    db.prepare("SELECT title,place,day,rating FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 8").bind(pairId).all(),
+    db.prepare("SELECT title,place,day,rating,comment FROM memories WHERE pair_id=? ORDER BY day DESC LIMIT 12").bind(pairId).all(),
     db.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 10").bind(String(chatId)).all(),
     db.prepare("SELECT kind,value FROM couple_preferences WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all(),
-    db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all()
+    db.prepare("SELECT name,city,address,rating,comment FROM place_reviews WHERE pair_id=? ORDER BY updated_at DESC,id DESC LIMIT 60").bind(pairId).all(),
+    db.prepare("SELECT kind,title,description,category,target_date,progress,completed,cost FROM wishmap_items WHERE pair_id=? ORDER BY created_at DESC,id DESC LIMIT 40").bind(pairId).all()
   ]);
   const history = (recent.results as any[]).reverse().map(x=>({role:x.role==="assistant"?"assistant":"user",content:String(x.content).slice(0,1200)}));
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
@@ -915,7 +917,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     upcoming_plans: plans.results, open_reminders: notes.results.map((x:any)=>({...x,due_at:new Date(Number(x.due_at)*1000).toISOString()})),
     important_dates: dates.results, shared_memories: memories.results,
     couple_preferences: preferences.results,
-    place_reviews: placeReviews.results
+    place_reviews: placeReviews.results,
+    shared_wishes_and_goals: sharedWishes.results
   };
   const cfg = await readAdminConfig(db);
   const system = [
@@ -926,6 +929,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
     "Если пользователь спрашивает о задаче, напоминании или о том, что осталось сделать, сначала проверь open_reminders и недавнюю переписку. Если задача найдена — назови её и точный срок; не предлагай места. Если совпадения нет — честно скажи, что не видишь такой задачи, и уточни детали.",
     "Если пользователь формулирует действие как задачу без даты (например, «нужно решить вопрос с Рокси»), не переходи к рекомендациям досуга: попроси указать день и время для напоминания.",
     "Используй данные общего пространства только как контекст. Не выдумывай планы, даты, адреса, цены, погоду или факты. Если данных нет — честно уточни.",
+    "Учитывай shared_wishes_and_goals как часть общей памяти: если спрашивают, куда пара хотела сходить, что планировала, о чём мечтает или что уже начала делать, ищи совпадения в желаниях, целях и записях карты желаний. Учитывай статус выполнения и прогресс; не выдавай завершённые желания за будущие планы.",
     "Учитывай couple_preferences как долговременные общие предпочтения пары: что им нравится, что не нравится, какие места они уже посещали, чего не предлагать и какой бюджет указан. Не предлагай повторно посещённые места, если пара явно не попросила вернуться. Не додумывай предпочтения; если бюджет не указан или устарел — уточни.",
     "Учитывай place_reviews как общую историю оценок конкретных мест по шкале 1–10. Не рекомендуй места с оценкой 1–6, если пара явно не попросила их рассмотреть; при оценках 7–8 предлагай с оговоркой и учитывай комментарий; места с оценкой 9–10 можно выделять как понравившиеся. Не приписывай отзыв одному партнёру — это общая оценка пары.",
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
