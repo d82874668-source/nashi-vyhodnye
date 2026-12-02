@@ -1105,23 +1105,35 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     const messageId=Number(msg.message_id||0);
     const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
     if(!lock.meta.changes)return true;
-    try {
-      await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by,chat_id) VALUES(?,?,?,?,?)").bind(Number(binding.pair_id),task.title,task.dueAt,Number(msg.from.id),String(msg.chat.id)).run();
-    } catch(e) {
-      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
-      throw e;
-    }
     const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(task.dueAt*1000));
     const answer="Добавила в общие заметки: «"+task.title+"». Напомню в этом чате "+when+". Заметку можно изменить или удалить в приложении.";
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)).run();
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer).run();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by,chat_id) VALUES(?,?,?,?,?)").bind(Number(binding.pair_id),task.title,task.dueAt,Number(msg.from.id),String(msg.chat.id)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer)
+      ]);
+    } catch(error) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
+      throw error;
+    }
     await tgChatSend(env,msg.chat.id,answer,msg.message_id);
     return true;
   }
   if (isTaskIntent(clean)) {
+    const messageId=Number(msg.message_id||0);
+    const lock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
+    if(!lock.meta.changes)return true;
     const answer = "Поняла, это задача. На какой день и время поставить напоминание?";
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)).run();
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer).run();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),clean.slice(0,1500)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(binding.pair_id),answer)
+      ]);
+    } catch(error) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),messageId).run();
+      throw error;
+    }
     await tgChatSend(env,msg.chat.id,answer,msg.message_id);
     return true;
   }
@@ -1161,19 +1173,32 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const task = extractGroupTask(question);
   if (task) {
-    try { await env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(Number(user.pair_id), task.title, task.dueAt, Number(msg.from.id)).run(); }
-    catch (error) { await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run(); throw error; }
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(task.dueAt * 1000));
     const answer = "Добавила задачу: «" + task.title + "». Напоминание придёт вам обоим: " + when + ".";
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)).run();
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer).run();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO notes(pair_id,title,due_at,created_by) VALUES(?,?,?,?)").bind(Number(user.pair_id), task.title, task.dueAt, Number(msg.from.id)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer)
+      ]);
+    } catch (error) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
+      throw error;
+    }
     await tgSend(env, Number(msg.chat.id), (isVoice ? "Распознала: «" + question.slice(0, 500) + "»\n\n" : "") + answer);
     return true;
   }
   if (isTaskIntent(question)) {
     const answer = "Поняла, это задача. На какой день и время поставить напоминание?";
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)).run();
-    await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer).run();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(msg.chat.id),Number(user.pair_id),Number(msg.from.id),question.slice(0,1500)),
+        env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(msg.chat.id),Number(user.pair_id),answer)
+      ]);
+    } catch (error) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id), messageId).run();
+      throw error;
+    }
     await tgSend(env, Number(msg.chat.id), answer);
     return true;
   }
