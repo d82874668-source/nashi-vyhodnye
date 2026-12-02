@@ -1652,11 +1652,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     // Keep a short rolling context from the explicitly linked couple chat.
     // This lets the assistant understand follow-up questions without replying to every message.
     if (text && !text.startsWith("/") && text.length <= 1500) {
-      if (isMovieRecommendationIntent(question)) {
-    await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
-    return true;
-  }
-  const messageId = Number(msg.message_id || 0);
+      const messageId = Number(msg.message_id || 0);
       const saved = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),messageId).run();
       if (saved.meta.changes) {
         await env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)")
@@ -1746,6 +1742,10 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   if (isVoice) {
     try { question = await transcribeTelegramVoice(env, msg.voice || msg.audio); }
     catch (error) { await tgSend(env, Number(msg.chat.id), error instanceof Error ? error.message : "Не получилось распознать голосовое. Попробуйте ещё раз."); return true; }
+  }
+  if (isMovieRecommendationIntent(question)) {
+    await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
+    return true;
   }
   const messageId = Number(msg.message_id || 0);
   // Prune old locks before claiming this update, so a cleanup failure cannot strand a fresh lock.
