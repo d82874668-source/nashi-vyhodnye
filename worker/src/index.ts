@@ -1354,7 +1354,8 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
 function groupMenuMarkup(env: Env) {
   const botUrl = "https://t.me/" + String(env.BOT_USERNAME || "KatushaPlansBot").replace(/^@/, "") + "?start=group_menu";
   return { inline_keyboard: [
-    [{ text: "✨ Подобрать идею", callback_data: "gmenu:ideas" }, { text: "📅 Общие планы", callback_data: "gmenu:plans" }],
+    [{ text: "✨ Подобрать идею", callback_data: "gmenu:ideas" }, { text: "🗓️ План на выходные", callback_data: "gmenu:weekend" }],
+    [{ text: "📅 Общие планы", callback_data: "gmenu:plans" }],
     [{ text: "Открыть приложение", url: botUrl }, { text: "Помощь", callback_data: "gmenu:help" }]
   ] };
 }
@@ -1376,7 +1377,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
   const data = String(query?.data || "");
   const chat = query?.message?.chat;
   const actor = Number(query?.from?.id || 0);
-  if (!/^gmenu:(ideas|plans|help)$/.test(data) || !chat || chat.type === "private" || !actor) return false;
+  if (!/^gmenu:(ideas|plans|weekend|help)$/.test(data) || !chat || chat.type === "private" || !actor) return false;
   const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(chat.id)).first();
   if (!binding) { await tgAnswerCallback(env, String(query.id), "Сначала подключите чат командой /linkchat."); return true; }
   const member: any = await env.DB.prepare("SELECT tg_id,name FROM users WHERE tg_id=? AND pair_id=?").bind(actor, Number(binding.pair_id)).first();
@@ -1384,6 +1385,12 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
   await tgAnswerCallback(env, String(query.id));
   if (data === "gmenu:help") {
     await tgSend(env, Number(chat.id), "Как пользоваться ботом:\n• Нажмите «Подобрать идею» в меню.\n• Чтобы задать свой вопрос, упомяните @"+env.BOT_USERNAME+" или ответьте на сообщение бота.\n• Задачи с датой и временем можно написать обычным текстом — я сохраню их в общие заметки.\n• Полный календарь, настройки и совместное планирование доступны в приложении через кнопку «Открыть приложение».");
+    return true;
+  }
+  if (data === "gmenu:weekend") {
+    const question = "Составь красивый, подробный, но удобный для чтения план на ВСЕ ближайшие свободные дни нашей пары в пределах ближайших 7 дней. Обязательно используй free_days_for_outings и calendar_next_14_days: не подменяй наш график 2/2 обычными субботой и воскресеньем. Для каждого свободного дня составь цельный маршрут на день из трёх частей: ☀️ Утро, 🌿 День, 🌙 Вечер; укажи ориентировочное время, конкретное место только из nearby_real_places, чем там заняться и почему это подходит. Подбирай уличные активности только если погода в этот день подходит; при дожде, сильном ветре или холоде выбирай помещения. Не выдумывай места, адреса, расстояния, цены и прогноз. В начале обязательно укажи город из общего пространства и заголовок «🌤️ Погода на выходные» с прогнозом отдельно по каждой дате: описание, минимум/максимум и вероятность осадков, если эти данные доступны. В конце добавь короткую рекомендацию по одежде и оговорку, если прогноз недоступен. Если погода или реальные места не получены, честно скажи об этом и не заполняй план выдумками. Пиши по-русски, дружелюбно, с уместными эмодзи, красивыми заголовками и короткими абзацами. Не предлагай даты, которые не являются свободными по графику.";
+    const answer = await chatAssistantReply(env, Number(chat.id), Number(binding.pair_id), actor, String(query.from.first_name || member.name || "Участник").slice(0, 80), question);
+    await tgSend(env, Number(chat.id), answer, groupMenuMarkup(env));
     return true;
   }
   if (data === "gmenu:plans") {
