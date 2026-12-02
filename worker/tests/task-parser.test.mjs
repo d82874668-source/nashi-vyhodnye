@@ -76,3 +76,20 @@ test("captures couple budget with currency", () => {
 test("captures explicit remember requests", () => {
   assert.deepEqual(extractCouplePreference("Запомни, что мы любим море"), { kind: "like", value: "море" });
 });
+
+import { extractPlaceReview } from "../src/place-review-parser.ts";
+
+test("extracts a detailed restaurant review from natural Telegram text", () => {
+  assert.deepEqual(
+    extractPlaceReview("Ресторан Высоцкий в Екатеринбурге по адресу улица Пушкина 60, нам это место не понравилось оценка 5. Там не очень ремонт и меню"),
+    { name: "Высоцкий", city: "Екатеринбурге", address: "улица Пушкина 60", rating: 5, comment: "не очень ремонт и меню оценка 5" }
+  );
+});
+
+test("does not treat an ordinary mention without a score as a review", () => {
+  assert.equal(extractPlaceReview("Высоцкий в Екатеринбурге, нам не понравилось меню"), null);
+});
+
+test("accepts a ten point rating", () => {
+  assert.equal(extractPlaceReview("Кафе Лето в Баку, оценка 10 из 10").rating, 10);
+});
