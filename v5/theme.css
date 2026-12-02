@@ -141,7 +141,8 @@ footer{display:flex;justify-content:space-between;gap:10px;margin:42px 0 10px;co
 .modal-backdrop[hidden]{display:none}
 .modal-card{width:min(100%,440px);max-height:min(90dvh,760px);overflow:auto;padding:25px;border:1px solid #efeee7;border-radius:20px;background:var(--paper);box-shadow:0 24px 80px rgba(20,35,26,.2)}
 .modal-card h2{margin:9px 0;font:600 25px/1.15 Manrope;letter-spacing:-.8px}.modal-card p{color:var(--muted);font-size:12px;line-height:1.6}
-.modal-form{display:grid;gap:14px;margin-top:18px}.modal-form label{color:#59675d}.modal-form input,.modal-form textarea{width:100%;padding:12px;border:1px solid #e3e5dc;border-radius:10px;background:#fafaf6;color:var(--ink);font-size:13px;outline:none}.modal-form input:focus,.modal-form textarea:focus{border-color:#78927e;box-shadow:0 0 0 3px #78927e20}
+.modal-form{display:grid;gap:14px;margin-top:18px}.modal-form label{color:#59675d}
+.modal-form label.check-label{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:24px;cursor:pointer}.modal-form label.check-label input[type=checkbox]{width:18px;height:18px;min-width:18px;flex:0 0 18px;margin:0;padding:0;accent-color:var(--accent)}.modal-form input,.modal-form textarea{width:100%;padding:12px;border:1px solid #e3e5dc;border-radius:10px;background:#fafaf6;color:var(--ink);font-size:13px;outline:none}.modal-form input:focus,.modal-form textarea:focus{border-color:#78927e;box-shadow:0 0 0 3px #78927e20}
 .quiet-btn{margin-top:12px;padding:10px 0;border:0;background:none;color:#758076;font-size:11px}
 .fine-print{font-size:10px!important}.invite-panel{display:grid;gap:8px;margin:16px 0;padding:14px;border-radius:12px;background:#eef1ea}.invite-panel small{color:#879087;font-size:9px;letter-spacing:1px}.invite-panel strong{overflow-wrap:anywhere;font-size:11px}
 .empty-state{padding:18px;border:1px dashed #dfe3d9;border-radius:13px;color:var(--muted);font-size:12px;line-height:1.5}
