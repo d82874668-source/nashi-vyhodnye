@@ -321,9 +321,20 @@ function timelineDateLabel(value){
  const d=new Date(String(value).length===10?value+'T12:00:00':value);
  return Number.isNaN(d.getTime())?'Дата не указана':d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
 }
+function memoryMediaMarkup(attachments,extraClass=''){
+ const items=Array.isArray(attachments)?attachments:[];
+ if(!items.length)return '';
+ return '<div class="memory-attachments '+extraClass+'">'+items.map(a=>{
+  const url=esc(a.url||'');
+  const caption=a.caption?'<small>'+esc(a.caption)+'</small>':'';
+  return a.kind==='video'
+   ? '<div class="memory-attachment"><video controls playsinline preload="metadata" src="'+url+'"></video>'+caption+'</div>'
+   : '<div class="memory-attachment"><a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="Фото из воспоминания" loading="lazy"></a>'+caption+'</div>';
+ }).join('')+'</div>';
+}
 function buildTimeline(){
  const events=[];
- (state.memories||[]).forEach(x=>events.push({type:'memory',date:x.day,title:x.title,place:x.place,detail:x.comment,photo:x.photo,rating:x.rating,id:x.id,sort:x.day||''}));
+ (state.memories||[]).forEach(x=>events.push({type:'memory',date:x.day,title:x.title,place:x.place,detail:x.comment,photo:x.photo,attachments:x.attachments||[],rating:x.rating,id:x.id,sort:x.day||''}));
  (state.plans||[]).forEach(x=>events.push({type:'plan',date:x.day,title:x.title,detail:x.note,status:(x.votes||[]).length>=2?'План выбрали оба':'Общий план',sort:x.day||''}));
  (state.placeReviews||[]).forEach(x=>events.push({type:'place',date:x.created_at,title:x.name,place:[x.city,x.address].filter(Boolean).join(' · '),detail:x.comment,rating:x.rating,sort:x.created_at||''}));
  (state.importantDates||[]).forEach(x=>events.push({type:'date',date:x.event_date,title:x.title,detail:x.repeat_yearly?'Повторяется каждый год':'Важная дата',sort:x.event_date||''}));
@@ -373,11 +384,11 @@ function openRelationshipDateForm(){
 function openStoryBook(){
  const all=buildTimeline().filter(x=>x.type!=='plan'||x.status==='План выбрали оба');
  const events=all.slice(0,40).sort((a,b)=>String(a.sort||'').localeCompare(String(b.sort||'')));
- const start=state.pair?.relationship_start_date||state.pair?.relationshipStartDate,photos=events.filter(x=>x.photo).length;
+ const start=state.pair?.relationship_start_date||state.pair?.relationshipStartDate,photos=events.reduce((n,x)=>n+(x.photo?1:0)+(Array.isArray(x.attachments)?x.attachments.filter(a=>a.kind==='photo').length:0),0);
  const yearOf=x=>{const raw=String(x.date||'');if(/^\d{4}/.test(raw))return raw.slice(0,4);const d=new Date(raw);return Number.isNaN(d.getTime())?'Без даты':String(d.getFullYear())};
  const groups={};events.forEach(x=>(groups[yearOf(x)]??=[]).push(x));
  const typeNames={memory:'Воспоминание',plan:'Общий план',place:'Место',date:'Важная дата',wish:'Исполненная мечта'};
- const chapters=Object.entries(groups).map(([year,items])=>'<section class="story-book-chapter"><h3 class="story-book-year">'+esc(year==='Без даты'?year:'Глава '+year)+'</h3>'+items.map(x=>'<article class="story-book-entry '+(x.photo?'has-photo':'')+'">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(typeNames[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join('')+'</section>').join('');
+ const chapters=Object.entries(groups).map(([year,items])=>'<section class="story-book-chapter"><h3 class="story-book-year">'+esc(year==='Без даты'?year:'Глава '+year)+'</h3>'+items.map(x=>'<article class="story-book-entry '+(x.photo||x.attachments?.length?'has-photo':'')+'">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(typeNames[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+memoryMediaMarkup(x.attachments,'storybook-media')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join('')+'</section>').join('');
  const cover=start?'<p class="story-book-date">Вместе с '+esc(timelineDateLabel(start))+'</p>':'<p class="story-book-date">Наша общая история</p>';
  const summary='<div class="story-book-summary"><span><b>'+events.length+'</b> событий</span><span><b>'+photos+'</b> фотографий</span><span><b>'+Object.keys(groups).filter(x=>x!=='Без даты').length+'</b> лет в книге</span></div>';
  const pages=events.length?chapters:'<p class="empty-state">Пока недостаточно записей. Сохраняйте воспоминания, места и важные события — они соберутся в книгу.</p>';
@@ -395,7 +406,7 @@ function renderVisited(){
  const visible=timelineFilter==='all'?events:events.filter(x=>x.type===timelineFilter);
  const labels={memory:'Воспоминание',plan:'Общий план',place:'Оценка места',date:'Важная дата',wish:'Исполненная мечта'};
  host.innerHTML='<div class="timeline-toolbar"><div class="timeline-filters">'+filters.map(x=>'<button type="button" class="timeline-filter '+(timelineFilter===x[0]?'active':'')+'" data-timeline-filter="'+x[0]+'" aria-pressed="'+(timelineFilter===x[0])+'">'+x[1]+'</button>').join('')+'</div><span class="timeline-total">'+visible.length+' событий</span></div>'+
- (visible.length?'<div class="timeline-list">'+visible.map(x=>'<article class="timeline-event timeline-'+x.type+'">'+(x.photo?'<img class="timeline-photo" src="'+esc(x.photo)+'" alt="" loading="lazy">':'<span class="timeline-marker" aria-hidden="true"></span>')+'<div class="timeline-event-copy"><div class="timeline-event-meta"><span>'+labels[x.type]+'</span><time>'+esc(timelineDateLabel(x.date))+'</time></div><strong>'+esc(x.title||'Без названия')+'</strong>'+(x.place?'<small>'+esc(x.place)+'</small>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+(x.type==='place'?'<span class="timeline-score">'+esc(x.rating)+'/10</span>':'')+(x.type==='memory'?'<div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div>':'')+(x.status?'<small class="timeline-status">'+esc(x.status)+'</small>':'')+'</div></article>').join('')+'</div>':'<div class="empty-state">'+(events.length?'В этой категории пока нет событий.':'Здесь пока пусто. Сохраняйте совместные дни, планы и впечатления — они появятся в вашей хронике.')+'</div>');
+ (visible.length?'<div class="timeline-list">'+visible.map(x=>'<article class="timeline-event timeline-'+x.type+'">'+(x.photo?'<img class="timeline-photo" src="'+esc(x.photo)+'" alt="" loading="lazy">':'<span class="timeline-marker" aria-hidden="true"></span>')+'<div class="timeline-event-copy"><div class="timeline-event-meta"><span>'+labels[x.type]+'</span><time>'+esc(timelineDateLabel(x.date))+'</time></div><strong>'+esc(x.title||'Без названия')+'</strong>'+(x.place?'<small>'+esc(x.place)+'</small>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+memoryMediaMarkup(x.attachments,'timeline-media')+(x.type==='place'?'<span class="timeline-score">'+esc(x.rating)+'/10</span>':'')+(x.type==='memory'?'<div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div>':'')+(x.status?'<small class="timeline-status">'+esc(x.status)+'</small>':'')+'</div></article>').join('')+'</div>':'<div class="empty-state">'+(events.length?'В этой категории пока нет событий.':'Здесь пока пусто. Сохраняйте совместные дни, планы и впечатления — они появятся в вашей хронике.')+'</div>');
  host.querySelectorAll('[data-timeline-filter]').forEach(button=>button.addEventListener('click',()=>{timelineFilter=button.dataset.timelineFilter;renderVisited()}));
 }
 function wishProgress(item){
