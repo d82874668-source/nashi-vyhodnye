@@ -2174,6 +2174,7 @@ async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
       { inline_keyboard: [[{text:"Добавить в воспоминания",callback_data:"mem:save:"+draftId}],[{text:"Отмена",callback_data:"mem:cancel:"+draftId}]] });
     return true;
   }
+  if (text.startsWith("/")) return false;
   const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length-1] : null;
   const video = msg.video || (msg.document && /^video\//i.test(String(msg.document.mime_type||"")) ? msg.document : null);
   const imageDoc = !photo && msg.document && /^image\//i.test(String(msg.document.mime_type||"")) ? msg.document : null;
@@ -2232,7 +2233,7 @@ async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
   }
   await env.DB.batch([
     env.DB.prepare("UPDATE memory_drafts SET status='saved' WHERE id=?").bind(draftId),
-    env.DB.prepare("UPDATE memory_inbox SET draft_id=NULL WHERE draft_id=?").bind(draftId)
+    env.DB.prepare("DELETE FROM memory_inbox WHERE draft_id=?").bind(draftId)
   ]);
   await tgSend(env,chatId,"Готово! Добавила в общие воспоминания за "+draft.day+". Материалов: "+items.length+". Откройте приложение → Профиль → Наши воспоминания.");
   return true;
