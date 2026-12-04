@@ -980,6 +980,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     return json({ok:true});
   }
   if (m === "DELETE" && (g = path.match(/^\/memories\/(\d+)$/))) {
+    await db.prepare("DELETE FROM memory_attachments WHERE memory_id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
     const result = await db.prepare("DELETE FROM memories WHERE id=? AND pair_id=?").bind(Number(g[1]),pairOf(u)).run();
     if (!result.meta.changes) throw new HttpErr(404,"Воспоминание не найдено");
     return json({ok:true});
@@ -2181,6 +2182,7 @@ async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
   const media = photo || video || imageDoc;
   if (!text && !media) return false;
   const user: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
+  if (user?.pair_id) await env.DB.prepare("DELETE FROM memory_inbox WHERE day < date('now','-30 days') AND draft_id IS NULL").run();
   if (!user?.pair_id) {
     if (media) { await tgSend(env,Number(msg.chat.id),"Сначала подключитесь к паре в приложении «Наши выходные», чтобы собирать общие воспоминания."); return true; }
     return false;
