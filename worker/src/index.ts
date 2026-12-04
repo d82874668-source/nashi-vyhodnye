@@ -2197,10 +2197,12 @@ async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
   const content = text.slice(0,3000);
   const result = await env.DB.prepare("INSERT OR IGNORE INTO memory_inbox(pair_id,tg_id,message_id,day,kind,content,file_id,mime_type,file_size) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(Number(user.pair_id),Number(msg.from.id),Number(msg.message_id||0),bakuDay(),kind,content,fileId,String(media?.mime_type || (photo ? "image/jpeg" : "")),fileSize||null).run();
-  if (result.meta.changes && media) {
-    await tgSend(env,Number(msg.chat.id),(kind==="photo"?"Фото":"Видео")+" добавлено в дневную подборку."+(content?"\nПодпись: "+content:""));
+  if (result.meta.changes && media && kind === "video") {
+    await tgSend(env,Number(msg.chat.id),"Видео добавлено в дневную подборку."+(content?"\nПодпись: "+content:""));
     return true;
   }
+  // Keep the existing private photo assistant active after staging the image for memories.
+  if (result.meta.changes && media && kind === "photo") return false;
   return false;
 }
 async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
