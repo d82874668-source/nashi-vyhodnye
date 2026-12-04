@@ -2354,6 +2354,48 @@ async function importantDateReminders(env: Env) {
 function decodeXmlText(value: string): string {
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g," ").trim();
 }
+
+function morningWeatherAdvice(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number; code: number }): string {
+  const { min, max, feels, rainChance, rainMm, wind, code } = args;
+  const wet = rainChance >= 40 || rainMm >= 0.5 || (code >= 51 && code <= 82);
+  if (max <= 10 || feels <= 4) return "🧥 Холодно для долгой прогулки — лучше выбрать помещение или одеться очень тепло.";
+  if (wet && max <= 15) return "☔ Прохладно и вероятны осадки — лучше запланировать помещение; если выходить, возьмите зонт и непромокаемую обувь.";
+  if (rainChance >= 65 || rainMm >= 3 || (code >= 95 && code <= 99)) return "☔ Высок риск осадков — лучше выбрать помещение и взять зонт на случай выхода.";
+  if (wind >= 35) return "💨 Ветрено — выбирайте защищённое от ветра место и тёплую одежду.";
+  if (wet) return "🌂 Возможен дождь — возьмите зонт и предусмотрите вариант в помещении.";
+  if (max <= 15 || feels <= 8) return "🧥 Для прогулки подойдёт тёплая одежда; лучше выбрать недолгий маршрут.";
+  return "👟 Погода в целом подходит для прогулки, но ориентируйтесь на остальные условия.";
+}
+
+async function morningNewsHeadlines(city: string): Promise<string[]> {
+  const place = city.trim() || "Азербайджан";
+  const queries = [
+    "https://news.google.com/rss/search?q=" + encodeURIComponent('"' + place + '"') + "&hl=ru&gl=AZ&ceid=AZ:ru",
+    "https://www.bing.com/news/search?q=" + encodeURIComponent(place + " новости") + "&format=rss&setlang=ru",
+    "https://news.google.com/rss/search?q=" + encodeURIComponent("Азербайджан новости") + "&hl=ru&gl=AZ&ceid=AZ:ru"
+  ];
+  for (const url of queries) {
+    try {
+      const response = await fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(4500) });
+      if (!response.ok) continue;
+      const xml = await response.text();
+      const items = [...xml.matchAll(/<(?:item|entry)\\b[^>]*>([\\s\\S]*?)<\\/(?:item|entry)>/gi)];
+      const headlines = items.map(match => {
+        const block = match[1];
+        const title = decodeXmlText((block.match(/<title(?:\\s[^>]*)?>([\\s\\S]*?)<\\/title>/i) || [])[1] || "");
+        const linkTag = block.match(/<link(?:\\s[^>]*)?>([\\s\\S]*?)<\\/link>/i);
+        const linkAttr = block.match(/<link[^>]+href=["']([^"']+)["']/i);
+        const link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
+        const source = decodeXmlText((block.match(/<source[^>]*>([\\s\\S]*?)<\\/source>/i) || [])[1] || "");
+        if (!title || !link || !/^https?:\\/\\//i.test(link)) return "";
+        return "• " + title + (source ? " — " + source : "") + "\\n" + link;
+      }).filter(Boolean);
+      if (headlines.length) return [...new Set(headlines)].slice(0, 4);
+    } catch (error) { console.warn("Morning news feed failed", error); }
+  }
+  return [];
+}
+
 async function morningGroupDigest(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_morning_digest_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -2387,7 +2429,13 @@ async function morningGroupDigest(env: Env) {
           const w=await weather(Number(chat.lat),Number(chat.lon)), d=w.daily, index=(d.time||[]).indexOf(day);
           if(index>=0){
             const current=w.current||{};
-            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(Number(current.apparent_temperature))+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(Number(d.temperature_2m_min[index]))+"…"+Math.round(Number(d.temperature_2m_max[index]))+"°C. Осадки: "+Number(d.precipitation_probability_max?.[index]??0)+"%. Ветер до "+Math.round(Number(d.wind_speed_10m_max?.[index]??0))+" км/ч.\n"+(Number(d.precipitation_probability_max?.[index]??0)>=50?"☔ Лучше взять зонт и предусмотреть помещение.":Number(d.wind_speed_10m_max?.[index]??0)>=30?"💨 На улице может быть ветрено — выбирайте одежду по погоде.":"👟 Хорошего дня для прогулки, если остальные условия подходят."));
+            const min = Number(d.temperature_2m_min[index]), max = Number(d.temperature_2m_max[index]);
+            const feels = Number(current.apparent_temperature ?? current.temperature_2m);
+            const rainChance = Number(d.precipitation_probability_max?.[index] ?? 0);
+            const rainMm = Number(d.precipitation_sum?.[index] ?? 0);
+            const wind = Number(d.wind_speed_10m_max?.[index] ?? 0);
+            const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
+            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice);
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
@@ -2432,23 +2480,10 @@ async function morningGroupDigest(env: Env) {
         if(tomorrowOccurs) own.push("⏰ Завтра: "+String(event.title));
       }
       if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
-      // Pull a small, city-focused Google News RSS digest; link each headline to its source.
-      try{
-        const query=encodeURIComponent('"'+String(chat.city||"Азербайджан")+'"');
-        const url="https://news.google.com/rss/search?q="+query+"&hl=ru&gl=AZ&ceid=AZ:ru";
-        const r=await fetch(url,{headers:{Accept:"application/rss+xml, application/xml"},signal:AbortSignal.timeout(6500)});
-        if(r.ok){
-          const xml=await r.text(), items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0,4);
-          const headlines=items.map(match=>{
-            const block=match[1], title=decodeXmlText((block.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||"");
-            const link=decodeXmlText((block.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||"");
-            const source=decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)||[])[1]||"");
-            return title&&link?"• "+title+(source?" — "+source:"")+"\n"+link:"";
-          }).filter(Boolean);
-          if(headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n"+headlines.join("\n"));
-          else sections.push("📰 НОВОСТИ\nПока нет подходящих свежих заголовков по вашему городу.");
-        }else sections.push("📰 НОВОСТИ\nЛента новостей временно недоступна.");
-      }catch{sections.push("📰 НОВОСТИ\nЛента новостей временно недоступна.");}
+      // Try multiple RSS providers and broaden to Azerbaijan if the city feed is empty.
+      const headlines = await morningNewsHeadlines(String(chat.city || "Азербайджан"));
+      if (headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n" + headlines.join("\n"));
+      else sections.push("📰 НОВОСТИ\nСейчас не удалось получить свежие заголовки. Попробуем обновить ленту позже.");
       sections.push("💛 Пусть день будет хорошим! Если планируете прогулку — загляните в меню /menu.");
       const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"));
       if(sent) await env.DB.prepare("UPDATE group_morning_digest_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE chat_id=? AND day=?").bind(chatId,day).run();
