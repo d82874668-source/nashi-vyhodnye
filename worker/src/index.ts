@@ -2379,16 +2379,16 @@ async function morningNewsHeadlines(city: string): Promise<string[]> {
       const response = await fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(4500) });
       if (!response.ok) continue;
       const xml = await response.text();
-      const items = [...xml.matchAll(/<(?:item|entry)\\b[^>]*>([\\s\\S]*?)<\\/(?:item|entry)>/gi)];
+      const items = [...xml.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)];
       const headlines = items.map(match => {
         const block = match[1];
-        const title = decodeXmlText((block.match(/<title(?:\\s[^>]*)?>([\\s\\S]*?)<\\/title>/i) || [])[1] || "");
-        const linkTag = block.match(/<link(?:\\s[^>]*)?>([\\s\\S]*?)<\\/link>/i);
+        const title = decodeXmlText((block.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const linkTag = block.match(/<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i);
         const linkAttr = block.match(/<link[^>]+href=["']([^"']+)["']/i);
         const link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
-        const source = decodeXmlText((block.match(/<source[^>]*>([\\s\\S]*?)<\\/source>/i) || [])[1] || "");
-        if (!title || !link || !/^https?:\\/\\//i.test(link)) return "";
-        return "• " + title + (source ? " — " + source : "") + "\\n" + link;
+        const source = decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || "");
+        if (!title || !link || !/^https?:\/\//i.test(link)) return "";
+        return "• " + title + (source ? " — " + source : "") + "\n" + link;
       }).filter(Boolean);
       if (headlines.length) return [...new Set(headlines)].slice(0, 4);
     } catch (error) { console.warn("Morning news feed failed", error); }
