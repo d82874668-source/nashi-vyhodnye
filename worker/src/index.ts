@@ -958,7 +958,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       return json({ok:true});
     }
   }
-  if (m === "GET" && path === "/memories") return json((await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC,id DESC").bind(pairOf(u)).all()).results);
+  if (m === "GET" && path === "/memories") {
+    const memories: any[] = (await db.prepare("SELECT * FROM memories WHERE pair_id=? ORDER BY day DESC,id DESC").bind(pairOf(u)).all()).results;
+    for (const memory of memories) {
+      memory.attachments = (await db.prepare("SELECT id,kind,mime_type,access_key,caption FROM memory_attachments WHERE memory_id=? AND pair_id=? ORDER BY id").bind(memory.id,pairOf(u)).all()).results.map((a:any)=>({...a,url:"/memory-media/"+a.access_key}));
+    }
+    return json(memories);
+  }
   if (m === "POST" && path === "/memories") {
     const rt = Number(body.rating), photo = str(body.photo, 180000);
     if (!isDay(body.day) || !(rt >= 1 && rt <= 5)) throw new HttpErr(400, "Некорректные данные");
@@ -2135,6 +2141,116 @@ async function handleInlineQuery(env: Env, query: any): Promise<void> {
     if (!response.ok) console.error("Telegram answerInlineQuery failed", response.status, (await response.text()).slice(0, 500));
   } catch (error) { console.error("Telegram inline query response failed", error); }
 }
+
+function bakuDay(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Baku", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (name: string) => parts.find(x => x.type === name)?.value || "00";
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
+function memoryAccessKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return [...bytes].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
+  if (msg?.chat?.type !== "private" || msg.from?.is_bot || !msg.from?.id) return false;
+  const text = String(msg.text || msg.caption || "").trim();
+  if (/^(?:добавь|сохрани)\s+(?:в\s+)?воспоминания(?:\s+за\s+сегодня)?[.!]?\s*$/i.test(text.replace(/ё/g,"е"))) {
+    const user: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
+    if (!user?.pair_id) { await tgSend(env, Number(msg.chat.id), "Сначала подключитесь к паре в приложении «Наши выходные»."); return true; }
+    const day = bakuDay();
+    const draft: any = await env.DB.prepare("INSERT INTO memory_drafts(pair_id,created_by,day,status) VALUES(?,?,?,'pending')").bind(Number(user.pair_id),Number(msg.from.id),day).run();
+    const draftId = Number(draft.meta.last_row_id);
+    const claimed = await env.DB.prepare("UPDATE memory_inbox SET draft_id=? WHERE pair_id=? AND day=? AND draft_id IS NULL").bind(draftId,Number(user.pair_id),day).run();
+    if (!claimed.meta.changes) {
+      await env.DB.prepare("DELETE FROM memory_drafts WHERE id=?").bind(draftId).run();
+      await tgSend(env,Number(msg.chat.id),"За сегодня пока нечего добавлять. Пришлите мне фото, видео или текст, а затем повторите команду.");
+      return true;
+    }
+    const rows: any[] = (await env.DB.prepare("SELECT kind,COUNT(*) n FROM memory_inbox WHERE draft_id=? GROUP BY kind").bind(draftId).all()).results;
+    const counts = Object.fromEntries(rows.map(x => [String(x.kind),Number(x.n)]));
+    const total = rows.reduce((n,x)=>n+Number(x.n),0);
+    await tgSend(env,Number(msg.chat.id),
+      "Нашла материалы за "+day+".\n\nТекстовых заметок: "+(counts.text||0)+"\nФотографий: "+(counts.photo||0)+"\nВидео: "+(counts.video||0)+"\n\nДобавить всё в общие воспоминания?",
+      { inline_keyboard: [[{text:"Добавить в воспоминания",callback_data:"mem:save:"+draftId}],[{text:"Отмена",callback_data:"mem:cancel:"+draftId}]] });
+    return true;
+  }
+  const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length-1] : null;
+  const video = msg.video || (msg.document && /^video\//i.test(String(msg.document.mime_type||"")) ? msg.document : null);
+  const imageDoc = !photo && msg.document && /^image\//i.test(String(msg.document.mime_type||"")) ? msg.document : null;
+  const media = photo || video || imageDoc;
+  if (!text && !media) return false;
+  const user: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(Number(msg.from.id)).first();
+  if (!user?.pair_id) {
+    if (media) { await tgSend(env,Number(msg.chat.id),"Сначала подключитесь к паре в приложении «Наши выходные», чтобы собирать общие воспоминания."); return true; }
+    return false;
+  }
+  const kind = photo || imageDoc ? "photo" : video ? "video" : "text";
+  const fileId = media ? String(media.file_id||"") : "";
+  const fileSize = Number(media?.file_size||0);
+  if (fileSize > 20*1024*1024) {
+    await tgSend(env,Number(msg.chat.id),"Этот файл больше 20 МБ. Без отдельного хранилища Telegram не позволяет скачать его через Bot API. Отправьте файл поменьше.");
+    return true;
+  }
+  const content = text.slice(0,3000);
+  const result = await env.DB.prepare("INSERT OR IGNORE INTO memory_inbox(pair_id,tg_id,message_id,day,kind,content,file_id,mime_type,file_size) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(Number(user.pair_id),Number(msg.from.id),Number(msg.message_id||0),bakuDay(),kind,content,fileId,String(media?.mime_type || (photo ? "image/jpeg" : "")),fileSize||null).run();
+  if (result.meta.changes && media) {
+    await tgSend(env,Number(msg.chat.id),(kind==="photo"?"Фото":"Видео")+" добавлено в дневную подборку."+(content?"\nПодпись: "+content:""));
+    return true;
+  }
+  return false;
+}
+async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
+  const data = String(q?.data||"");
+  if (!data.startsWith("mem:")) return false;
+  const chatId = Number(q?.message?.chat?.id||0), tgId = Number(q?.from?.id||0);
+  const match = data.match(/^mem:(save|cancel):(\d+)$/);
+  if (!chatId || !tgId || !match) return true;
+  const draftId = Number(match[2]);
+  const draft: any = await env.DB.prepare("SELECT * FROM memory_drafts WHERE id=? AND created_by=? AND status='pending'").bind(draftId,tgId).first();
+  if (!draft) { await tgAnswerCallback(env,String(q.id),"Подборка уже обработана или устарела."); return true; }
+  const member: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(tgId).first();
+  if (!member?.pair_id || Number(member.pair_id)!==Number(draft.pair_id)) { await tgAnswerCallback(env,String(q.id),"Нет доступа к этой подборке."); return true; }
+  await tgAnswerCallback(env,String(q.id));
+  if (match[1] === "cancel") {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE memory_inbox SET draft_id=NULL WHERE draft_id=?").bind(draftId),
+      env.DB.prepare("UPDATE memory_drafts SET status='cancelled' WHERE id=?").bind(draftId)
+    ]);
+    await tgSend(env,chatId,"Хорошо, ничего не добавляла. Материалы остались в подборке и их можно сохранить позже.");
+    return true;
+  }
+  const items: any[] = (await env.DB.prepare("SELECT * FROM memory_inbox WHERE draft_id=? ORDER BY id").bind(draftId).all()).results;
+  if (!items.length) { await env.DB.prepare("UPDATE memory_drafts SET status='empty' WHERE id=?").bind(draftId).run(); await tgSend(env,chatId,"В подборке больше нет материалов."); return true; }
+  const notes = items.filter(x=>x.content).map(x=>String(x.content).slice(0,1000));
+  const comment = notes.join("\n\n").slice(0,4000);
+  const memory: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(draft.pair_id),String(draft.day),comment).run();
+  const memoryId = Number(memory.meta.last_row_id);
+  for (const item of items) {
+    if (item.file_id) await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
+      .bind(memoryId,Number(draft.pair_id),String(item.kind),String(item.file_id),String(item.mime_type||""),memoryAccessKey(),String(item.content||"").slice(0,1000)).run();
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE memory_drafts SET status='saved' WHERE id=?").bind(draftId),
+    env.DB.prepare("UPDATE memory_inbox SET draft_id=NULL WHERE draft_id=?").bind(draftId)
+  ]);
+  await tgSend(env,chatId,"Готово! Добавила в общие воспоминания за "+draft.day+". Материалов: "+items.length+". Откройте приложение → Профиль → Наши воспоминания.");
+  return true;
+}
+async function serveMemoryMedia(env: Env, key: string): Promise<Response> {
+  const row: any = await env.DB.prepare("SELECT file_id,mime_type FROM memory_attachments WHERE access_key=?").bind(key).first();
+  if (!row?.file_id) return new Response("Not found",{status:404});
+  const infoResponse = await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(row.file_id)));
+  const info: any = await infoResponse.json().catch(()=>null);
+  const filePath = info?.result?.file_path;
+  if (!infoResponse.ok || !info?.ok || !filePath) return new Response("Media unavailable",{status:502});
+  const mediaResponse = await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+filePath);
+  if (!mediaResponse.ok) return new Response("Media unavailable",{status:502});
+  const length = Number(mediaResponse.headers.get("Content-Length")||0);
+  if (length > 20*1024*1024) return new Response("File too large",{status:413});
+  return new Response(mediaResponse.body,{headers:{"Content-Type":String(row.mime_type||"application/octet-stream"),"Cache-Control":"private, max-age=300","X-Content-Type-Options":"nosniff"}});
+}
+
 async function webhook(req: Request, env: Env) {
   if (!env.WEBHOOK_SECRET || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
   let upd: any;
@@ -2145,6 +2261,7 @@ async function webhook(req: Request, env: Env) {
   }
   if (upd.inline_query) { await handleInlineQuery(env, upd.inline_query); return new Response("ok"); }
   const msg = upd.message;
+  if (upd.callback_query && await handleMemoryDraftCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleMoviePickerCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleGroupMenuCallback(env, upd.callback_query)) return new Response("ok");
   if (msg?.chat?.type === "private" && /^\/linkchat(?:@\w+)?\s*$/i.test(String(msg.text || ""))) {
@@ -2180,6 +2297,7 @@ async function webhook(req: Request, env: Env) {
     }
     return new Response("ok");
   }
+  if (msg?.chat?.type === "private" && await captureMemoryInboxMessage(env,msg)) return new Response("ok");
   if (msg && await handleTelegramPhotoMessage(env,msg)) return new Response("ok");
   if (msg?.chat?.type === "private" && (msg?.voice || msg?.audio || msg?.text) && await handlePrivateAssistantMessage(env,msg)) return new Response("ok");
   if (msg && await handleCoupleGroupMessage(env,msg)) return new Response("ok");
@@ -2501,6 +2619,7 @@ export default {
     try {
       if (url.pathname === "/avatar.webp" && req.method === "GET") return new Response(AVATAR_BYTES, { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400" } });
       if (url.pathname === "/tg" && req.method === "POST") return await webhook(req, env);
+      if (url.pathname.startsWith("/memory-media/") && req.method === "GET") return await serveMemoryMedia(env, url.pathname.slice("/memory-media/".length));
       if (url.pathname.startsWith("/api/")) return await api(req, env, url.pathname.slice(4));
     } catch (e) {
       if (e instanceof HttpErr) return json({ detail: e.message }, e.status);
