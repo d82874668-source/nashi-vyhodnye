@@ -2201,8 +2201,8 @@ async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
     await tgSend(env,Number(msg.chat.id),"Видео добавлено в дневную подборку."+(content?"\nПодпись: "+content:""));
     return true;
   }
-  // Keep the existing private photo assistant active after staging the image for memories.
-  if (result.meta.changes && media && kind === "photo") return false;
+  // Telegram albums arrive as separate updates sharing media_group_id. Stage every image and do not send each one to the AI photo analyzer.
+  if (result.meta.changes && media && kind === "photo" && msg.media_group_id) return true;
   return false;
 }
 async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
