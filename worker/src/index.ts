@@ -860,8 +860,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   if (m === "POST" && path === "/plans") {
     if (!isDay(body.day)) throw new HttpErr(400, "Некорректная дата");
-    const title = str(body.title, 120, true);
-    await db.prepare("INSERT INTO plans(pair_id,day,title,note,author) VALUES(?,?,?,?,?)").bind(pairOf(u), body.day, title, str(body.note, 1000), u.tg_id).run();
+    const title = str(body.title, 120, true), pid = pairOf(u), note = str(body.note, 1000);
+    const existing: any = await db.prepare("SELECT id FROM plans WHERE pair_id=? AND day=? AND lower(trim(title))=lower(?) LIMIT 1").bind(pid,body.day,title).first();
+    if (existing) return json({ ok: true, duplicate: true, id: Number(existing.id) });
+    await db.prepare("INSERT INTO plans(pair_id,day,title,note,author) VALUES(?,?,?,?,?)").bind(pid, body.day, title, note, u.tg_id).run();
     const mate: any = await db.prepare("SELECT tg_id FROM users WHERE pair_id=? AND tg_id!=? AND notify=1").bind(u.pair_id, u.tg_id).first();
     if (mate) await tgSend(env, mate.tg_id, `🗓️ ${u.name} добавил(а) новый план на ${body.day}: «${title}». Откройте «Наши выходные», чтобы посмотреть и выбрать его.`);
     return json({ ok: true });
@@ -1002,8 +1004,10 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (m === "GET" && path === "/important-dates") return json((await db.prepare("SELECT * FROM important_dates WHERE pair_id=? ORDER BY event_date,id").bind(pairOf(u)).all()).results);
   if (m === "POST" && path === "/important-dates") {
     if (!isDay(body.event_date)) throw new HttpErr(400,"Укажите корректную дату");
-    const title=str(body.title,120,true), remind=Math.max(0,Math.min(30,Number(body.remind_days)||0));
-    const result=await db.prepare("INSERT INTO important_dates(pair_id,title,event_date,repeat_yearly,remind_days,created_by) VALUES(?,?,?,?,?,?)").bind(pairOf(u),title,body.event_date,body.repeat_yearly?1:0,remind,u.tg_id).run();
+    const title=str(body.title,120,true), remind=Math.max(0,Math.min(30,Number(body.remind_days)||0)), pid=pairOf(u), repeat=body.repeat_yearly?1:0;
+    const existing:any=await db.prepare("SELECT id FROM important_dates WHERE pair_id=? AND event_date=? AND repeat_yearly=? AND lower(trim(title))=lower(?) LIMIT 1").bind(pid,body.event_date,repeat,title).first();
+    if(existing)return json({ok:true,duplicate:true,id:Number(existing.id)});
+    const result=await db.prepare("INSERT INTO important_dates(pair_id,title,event_date,repeat_yearly,remind_days,created_by) VALUES(?,?,?,?,?,?)").bind(pid,title,body.event_date,repeat,remind,u.tg_id).run();
     return json({ok:true,id:result.meta.last_row_id});
   }
   if (m === "PUT" && (g=path.match(/^\/important-dates\/(\d+)$/))) {
@@ -2227,12 +2231,28 @@ async function handleMemoryItemCallback(env: Env, q: any): Promise<boolean> {
     await tgSend(env,chatId,"Видео удалено из временной подборки. В воспоминания оно не попадало.");
     return true;
   }
-  const memory: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(item.pair_id),bakuDay(),String(item.content||"")).run();
-  const memoryId = Number(memory.meta.last_row_id);
-  await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
-    .bind(memoryId,Number(item.pair_id),"video",String(item.file_id),String(item.mime_type||"video/mp4"),memoryAccessKey(),String(item.content||"").slice(0,1000)).run();
+  const day = String(item.day || bakuDay());
+  let memory: any = await env.DB.prepare("SELECT id,comment FROM memories WHERE pair_id=? AND day=? AND title='Наш день' ORDER BY id DESC LIMIT 1").bind(Number(item.pair_id),day).first();
+  let memoryId: number;
+  if (memory) {
+    memoryId = Number(memory.id);
+    const note = String(item.content || "").trim();
+    const current = String(memory.comment || "");
+    if (note && !current.split("\n\n").includes(note)) {
+      const merged = [current,note].filter(Boolean).join("\n\n").slice(0,4000);
+      await env.DB.prepare("UPDATE memories SET comment=? WHERE id=? AND pair_id=?").bind(merged,memoryId,Number(item.pair_id)).run();
+    }
+  } else {
+    const created: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(item.pair_id),day,String(item.content||"")).run();
+    memoryId = Number(created.meta.last_row_id);
+  }
+  const alreadyAttached: any = await env.DB.prepare("SELECT id FROM memory_attachments WHERE pair_id=? AND file_id=? LIMIT 1").bind(Number(item.pair_id),String(item.file_id)).first();
+  if (!alreadyAttached) {
+    await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
+      .bind(memoryId,Number(item.pair_id),"video",String(item.file_id),String(item.mime_type||"video/mp4"),memoryAccessKey(),String(item.content||"").slice(0,1000)).run();
+  }
   await env.DB.prepare("DELETE FROM memory_inbox WHERE id=?").bind(itemId).run();
-  await tgSend(env,chatId,"Готово! Видео сохранено в общие воспоминания за "+bakuDay()+". Откройте приложение → Профиль → Наши воспоминания.");
+  await tgSend(env,chatId,"Готово! Видео сохранено в общие воспоминания за "+day+". Откройте приложение → Воспоминания.");
   return true;
 }
 async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
@@ -2257,19 +2277,36 @@ async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
   }
   const items: any[] = (await env.DB.prepare("SELECT * FROM memory_inbox WHERE draft_id=? ORDER BY id").bind(draftId).all()).results;
   if (!items.length) { await env.DB.prepare("UPDATE memory_drafts SET status='empty' WHERE id=?").bind(draftId).run(); await tgSend(env,chatId,"В подборке больше нет материалов."); return true; }
-  const notes = items.filter(x=>x.content).map(x=>String(x.content).slice(0,1000));
+  const notes = items.filter(x=>x.content).map(x=>String(x.content).trim().slice(0,1000)).filter(Boolean);
   const comment = notes.join("\n\n").slice(0,4000);
-  const memory: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(draft.pair_id),String(draft.day),comment).run();
-  const memoryId = Number(memory.meta.last_row_id);
+  let memory: any = await env.DB.prepare("SELECT id,comment FROM memories WHERE pair_id=? AND day=? AND title='Наш день' ORDER BY id DESC LIMIT 1").bind(Number(draft.pair_id),String(draft.day)).first();
+  let memoryId: number;
+  if (memory) {
+    memoryId = Number(memory.id);
+    const current = String(memory.comment || "");
+    const additions = notes.filter(note=>!current.split("\n\n").includes(note));
+    if (additions.length) {
+      const merged = [current,...additions].filter(Boolean).join("\n\n").slice(0,4000);
+      await env.DB.prepare("UPDATE memories SET comment=? WHERE id=? AND pair_id=?").bind(merged,memoryId,Number(draft.pair_id)).run();
+    }
+  } else {
+    const created: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(draft.pair_id),String(draft.day),comment).run();
+    memoryId = Number(created.meta.last_row_id);
+  }
+  let addedAttachments = 0;
   for (const item of items) {
-    if (item.file_id) await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
+    if (!item.file_id) continue;
+    const duplicate: any = await env.DB.prepare("SELECT id FROM memory_attachments WHERE pair_id=? AND file_id=? LIMIT 1").bind(Number(draft.pair_id),String(item.file_id)).first();
+    if (duplicate) continue;
+    await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
       .bind(memoryId,Number(draft.pair_id),String(item.kind),String(item.file_id),String(item.mime_type||""),memoryAccessKey(),String(item.content||"").slice(0,1000)).run();
+    addedAttachments++;
   }
   await env.DB.batch([
     env.DB.prepare("UPDATE memory_drafts SET status='saved' WHERE id=?").bind(draftId),
     env.DB.prepare("DELETE FROM memory_inbox WHERE draft_id=?").bind(draftId)
   ]);
-  await tgSend(env,chatId,"Готово! Добавила в общие воспоминания за "+draft.day+". Материалов: "+items.length+". Откройте приложение → Профиль → Наши воспоминания.");
+  await tgSend(env,chatId,"Готово! Добавила в общие воспоминания за "+draft.day+". Новых вложений: "+addedAttachments+". Откройте приложение → Воспоминания.");
   return true;
 }
 async function serveMemoryMedia(env: Env, key: string): Promise<Response> {
