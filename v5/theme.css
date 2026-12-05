@@ -1168,3 +1168,34 @@ html[data-theme="dark"] .splash-loader{background:#575166}
   .modal-backdrop { padding: 24px; }
   .modal-card { width: min(100%, 520px); }
 }
+
+
+/* Warm introductory note in the shared memories section */
+.memory-intro{
+  position:relative;display:grid;grid-template-columns:38px minmax(0,1fr);gap:13px;
+  align-items:start;margin:0 0 18px;padding:19px 20px;
+  border:1px solid var(--line);border-radius:18px;
+  background:linear-gradient(135deg,rgba(222,232,218,.72),rgba(248,244,235,.88));
+  box-shadow:0 10px 28px rgba(47,65,49,.055);
+}
+.memory-intro-mark{
+  display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+  background:rgba(255,255,255,.72);color:var(--accent);font-size:17px;
+}
+.memory-intro-copy{min-width:0}
+.memory-intro-copy .eyebrow{display:block;margin:1px 0 9px}
+.memory-intro-copy p{margin:0 0 8px;color:var(--ink);font-size:13px;line-height:1.65}
+.memory-intro-copy strong{display:block;margin-top:11px;color:var(--deep);font:700 12px/1.55 Manrope,sans-serif}
+:root[data-theme="dark"] .memory-intro{
+  background:linear-gradient(135deg,rgba(69,78,69,.9),rgba(58,51,70,.92));
+  border-color:var(--line);box-shadow:none
+}
+:root[data-theme="dark"] .memory-intro-mark{background:rgba(255,255,255,.1);color:#d9c5ef}
+:root[data-theme="dark"] .memory-intro-copy p{color:#f0eaf4}
+:root[data-theme="dark"] .memory-intro-copy strong{color:#e5d8f4}
+@media(max-width:420px){
+  .memory-intro{grid-template-columns:30px minmax(0,1fr);gap:10px;padding:15px 13px;border-radius:15px}
+  .memory-intro-mark{width:28px;height:28px;font-size:14px}
+  .memory-intro-copy p{font-size:12px;line-height:1.6}
+  .memory-intro-copy strong{font-size:11px}
+}
