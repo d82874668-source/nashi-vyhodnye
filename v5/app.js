@@ -4,7 +4,7 @@ try{applyAppTheme(localStorage.getItem("wm_theme")||"light")}catch(e){applyAppTh
 window.addEventListener("storage",e=>{if(e.key==="wm_theme"&&e.newValue)applyAppTheme(e.newValue)});
 document.addEventListener("click",e=>{const toggle=e.target.closest("#themeToggle"),choice=e.target.closest("[data-app-theme]"),menu=document.getElementById("themeMenu");if(toggle){const open=menu.hidden;menu.hidden=!open;toggle.setAttribute("aria-expanded",String(open));return}if(choice){applyAppTheme(choice.dataset.appTheme);if(menu)menu.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false");toast("Тема оформления изменена");return}if(menu&&!e.target.closest("#themeSwitcher")){menu.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false")}});document.addEventListener("keydown",e=>{if(e.key==="Escape"){const modal=document.getElementById("modal");if(modal&&!modal.hidden)closeModal();const m=document.getElementById("themeMenu");if(m)m.hidden=true;document.getElementById("themeToggle")?.setAttribute("aria-expanded","false");return}if(e.key==="Tab"){const modal=document.getElementById("modal");if(!modal||modal.hidden)return;const dialog=modal.querySelector(".modal-card");if(!dialog)return;const items=[...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>(el.offsetWidth||el.offsetHeight||el.getClientRects().length)&&getComputedStyle(el).visibility!=="hidden");if(!items.length){e.preventDefault();dialog.focus();return}const first=items[0],last=items[items.length-1],inside=dialog.contains(document.activeElement);if(!inside){e.preventDefault();(e.shiftKey?last:first).focus()}else if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
 const $=s=>document.querySelector(s);
-const state={recapMonth:new Date(new Date().getFullYear(),new Date().getMonth(),1),month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',presence:[],presenceOpen:false,notes:[],assistantMessages:[],initData:window.Telegram?.WebApp?.initData||''};
+const state={recapMonth:new Date(new Date().getFullYear(),new Date().getMonth(),1),recapYear:new Date().getFullYear(),month:new Date(),selected:new Date(),calendar:[],me:null,pair:null,plans:[],weather:null,category:'all',isAdmin:false,adminConfig:null,wishItems:[],wishTab:'wish',presence:[],presenceOpen:false,notes:[],assistantMessages:[],initData:window.Telegram?.WebApp?.initData||''};
 const cycleStart=()=>state.pair?.start_date||'2026-11-28';
 const wishFrame=document.getElementById('wishmapFrame');if(wishFrame)wishFrame.addEventListener('load',()=>applyAppTheme(document.documentElement.getAttribute('data-theme')||'light'));
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -444,6 +444,36 @@ function openMonthlyRecap(){
  overlay('<div class="story-book-content"><div class="story-book-cover"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · ИТОГИ МЕСЯЦА</span><h2>'+esc(title)+'</h2><p class="story-book-date">Ещё одна глава вашей общей истории</p><div class="story-book-summary"><span><b>'+events.length+'</b> событий</span><span><b>'+photos+'</b> фотографий</span></div><span class="story-book-cover-mark">∞</span></div>'+pages+'</div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printMonthlyRecap" '+(events.length?'':'disabled')+'>Сохранить как PDF</button><button class="quiet-btn" id="closeMonthlyRecap">Закрыть</button></div>');
  $('#closeMonthlyRecap').onclick=closeModal;$('#printMonthlyRecap').onclick=()=>window.print();
 }
+function yearlyRecapEvents(year){
+ const key=String(year);
+ return buildTimeline().filter(x=>String(x.date||'').slice(0,4)===key&&(x.type!=='plan'||x.status==='План выбрали оба')).sort((a,b)=>String(b.sort||'').localeCompare(String(a.sort||'')));
+}
+function renderYearlyRecap(){
+ const label=$('#annualRecapYear'),stats=$('#annualRecapStats'),copy=$('#annualRecapCopy'),highlights=$('#annualRecapHighlights');
+ if(!label||!stats||!copy||!highlights)return;
+ const year=Number(state.recapYear)||new Date().getFullYear(),currentYear=new Date().getFullYear(),events=yearlyRecapEvents(year);
+ const memories=events.filter(x=>x.type==='memory'),plans=events.filter(x=>x.type==='plan'),places=events.filter(x=>x.type==='place'),wishes=events.filter(x=>x.type==='wish');
+ const photos=events.reduce((n,x)=>n+(x.photo?1:0)+(x.attachments||[]).filter(a=>a.kind==='photo').length,0);
+ label.textContent=String(year);
+ stats.innerHTML=[['События',events.length],['Воспоминания',memories.length],['Фото',photos],['Места',places.length],['Планы',plans.length],['Мечты',wishes.length]].map(([name,value])=>'<div><strong>'+value+'</strong><small>'+name+'</small></div>').join('');
+ const months=new Set(events.map(x=>String(x.date||'').slice(0,7)).filter(x=>/^\\d{4}-\\d{2}$/.test(x)));
+ const first=memories[0]||events[0];
+ copy.textContent=events.length?'За '+year+' год у вас '+events.length+' '+recapPlural(events.length,'совместное событие','совместных события','совместных событий')+'. Вы сохранили '+memories.length+' '+recapPlural(memories.length,'воспоминание','воспоминания','воспоминаний')+', открыли '+places.length+' '+recapPlural(places.length,'новое место','новых места','новых мест')+', создали '+plans.length+' '+recapPlural(plans.length,'общий план','общих плана','общих планов')+' и исполнили '+wishes.length+' '+recapPlural(wishes.length,'мечту','мечты','мечт')+'. '+(first?.title?'Одна из глав этой истории — «'+first.title+'».':'')+' Вы были активны в '+months.size+' месяцах года.':'За '+year+' год пока нет сохранённых совместных событий. Когда будете добавлять воспоминания, планы и открытия, здесь появится ваша общая летопись.';
+ const featured=events.filter(x=>x.type==='memory'||x.type==='wish'||x.type==='place').slice(0,4);
+ highlights.innerHTML=featured.map(x=>'<article class="monthly-recap-highlight">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(x.type==='memory'?'Воспоминание':x.type==='wish'?'Исполненная мечта':'Новое место')+' · '+esc(timelineDateLabel(x.date))+'</small><strong>'+esc(x.title||'Без названия')+'</strong></div></article>').join('');
+ if(!featured.length)highlights.innerHTML='<p class="monthly-recap-empty">В этом году пока нет сохранённых моментов.</p>';
+ $('#annualRecapPrev').disabled=false;
+ $('#annualRecapNext').disabled=year>=currentYear;
+}
+function openYearlyRecap(){
+ const year=Number(state.recapYear)||new Date().getFullYear(),events=yearlyRecapEvents(year);
+ const photos=events.reduce((n,x)=>n+(x.photo?1:0)+(x.attachments||[]).filter(a=>a.kind==='photo').length,0);
+ const names={memory:'Воспоминание',plan:'Совместный план',place:'Новое место',date:'Важная дата',wish:'Исполненная мечта'};
+ const pages=events.length?'<div class="story-book-pages">'+events.map(x=>'<article class="story-book-entry '+(x.photo||x.attachments?.length?'has-photo':'')+'">'+(x.photo?'<img src="'+esc(x.photo)+'" alt="" loading="lazy">':'')+'<div><small>'+esc(names[x.type]||'Событие')+' · '+esc(timelineDateLabel(x.date))+'</small><h3>'+esc(x.title||'Без названия')+'</h3>'+(x.place?'<p>'+esc(x.place)+'</p>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+memoryMediaMarkup(x.attachments,'storybook-media')+(x.type==='place'?'<b>'+esc(x.rating)+'/10</b>':'')+'</div></article>').join('')+'</div>':'<p class="empty-state">За '+year+' год пока нет записей. Ваша история начнётся с первого сохранённого момента.</p>';
+ overlay('<div class="story-book-content"><div class="story-book-cover"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · ИТОГИ ГОДА</span><h2>'+year+' год</h2><p class="story-book-date">Ещё одна большая глава вашей общей истории</p><div class="story-book-summary"><span><b>'+events.length+'</b> событий</span><span><b>'+photos+'</b> фотографий</span></div><span class="story-book-cover-mark">∞</span></div>'+pages+'</div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printYearlyRecap" '+(events.length?'':'disabled')+'>Сохранить как PDF</button><button class="quiet-btn" id="closeYearlyRecap">Закрыть</button></div>');
+ $('#closeYearlyRecap').onclick=closeModal;
+ $('#printYearlyRecap').onclick=()=>window.print();
+}
 function renderVisited(){
  const items=state.memories||[],n=items.length;
  $('#visitedCount').textContent=n+' '+(n===1?'воспоминание':n>=2&&n<=4?'воспоминания':'воспоминаний');
@@ -457,6 +487,7 @@ function renderVisited(){
  (visible.length?'<div class="timeline-list">'+visible.map(x=>'<article class="timeline-event timeline-'+x.type+'">'+(x.photo?'<img class="timeline-photo" src="'+esc(x.photo)+'" alt="" loading="lazy">':'<span class="timeline-marker" aria-hidden="true"></span>')+'<div class="timeline-event-copy"><div class="timeline-event-meta"><span>'+labels[x.type]+'</span><time>'+esc(timelineDateLabel(x.date))+'</time></div><strong>'+esc(x.title||'Без названия')+'</strong>'+(x.place?'<small>'+esc(x.place)+'</small>':'')+(x.detail?'<p>'+esc(x.detail)+'</p>':'')+memoryMediaMarkup(x.attachments,'timeline-media')+(x.type==='place'?'<span class="timeline-score">'+esc(x.rating)+'/10</span>':'')+(x.type==='memory'?'<div class="memory-entry-bottom"><span>Оценка: '+('★'.repeat(Number(x.rating)||0))+'</span><button class="quiet-btn" type="button" data-memory-repeat="'+x.id+'">Повторить день</button><button class="quiet-btn" type="button" data-memory-delete="'+x.id+'">Удалить</button></div>':'')+(x.status?'<small class="timeline-status">'+esc(x.status)+'</small>':'')+'</div></article>').join('')+'</div>':'<div class="empty-state">'+(events.length?'В этой категории пока нет событий.':'Здесь пока пусто. Сохраняйте совместные дни, планы и впечатления — они появятся в вашей хронике.')+'</div>');
  host.querySelectorAll('[data-timeline-filter]').forEach(button=>button.addEventListener('click',()=>{timelineFilter=button.dataset.timelineFilter;renderVisited()}));
   renderMonthlyRecap();
+  renderYearlyRecap();
 }
 function wishProgress(item){
  if(item?.done||item?.completed)return 100;
@@ -649,6 +680,9 @@ $('#openStoryBook')?.addEventListener('click',openStoryBook);
 $('#recapPrev')?.addEventListener('click',()=>{const d=state.recapMonth||new Date();state.recapMonth=new Date(d.getFullYear(),d.getMonth()-1,1);renderMonthlyRecap()});
 $('#recapNext')?.addEventListener('click',()=>{const d=state.recapMonth||new Date(),next=new Date(d.getFullYear(),d.getMonth()+1,1),now=new Date();if(next<=new Date(now.getFullYear(),now.getMonth(),1)){state.recapMonth=next;renderMonthlyRecap()}});
 $('#openMonthlyRecap')?.addEventListener('click',openMonthlyRecap);
+$('#annualRecapPrev')?.addEventListener('click',()=>{state.recapYear=(Number(state.recapYear)||new Date().getFullYear())-1;renderYearlyRecap()});
+$('#annualRecapNext')?.addEventListener('click',()=>{const next=(Number(state.recapYear)||new Date().getFullYear())+1;if(next<=new Date().getFullYear()){state.recapYear=next;renderYearlyRecap()}});
+$('#openYearlyRecap')?.addEventListener('click',openYearlyRecap);
 $('#addImportantDate')?.addEventListener('click',openImportantDateForm);
 $('#addPoll')?.addEventListener('click',openPollForm);
 $('#addChecklistItem')?.addEventListener('click',openChecklistForm);
