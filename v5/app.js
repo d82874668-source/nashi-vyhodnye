@@ -626,14 +626,14 @@ function openMoreNavigation(){
 document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{if(b.hasAttribute('data-more-menu')){document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));openMoreNavigation();return}document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));document.getElementById(b.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'})});
 document.querySelectorAll('[data-scroll]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.scroll)?.scrollIntoView({behavior:'smooth'}));
 
-const wishKinds=[['wish','Желания'],['memory','Воспоминания'],['place','Места'],['task','Задания'],['reward','Награды']];
+const wishKinds=[['wish','Желания'],['memory','Архив'],['place','Места'],['task','Задания'],['reward','Награды']];
 let wishmapRequestId=0;
 async function loadWishmap(){const requestId=++wishmapRequestId,items=await api('/wishmap');if(requestId!==wishmapRequestId)return state.wishItems;state.wishItems=(items||[]).map(row=>({...row,item:row.item&&typeof row.item==='object'?row.item:(()=>{try{return JSON.parse(row.description||'{}')}catch{return {}}})()}));renderWishmap();renderAchievements();renderVisited();return state.wishItems}
 function wishDate(s){return s?parse(s).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'}):''}
 function renderWishmap(){
  const root=$('#wishmapContent');if(!root)return;
  const kind=state.wishTab||'wish',items=(state.wishItems||[]).filter(x=>x.kind===kind);
- const labels={wish:'мечты',memory:'воспоминания',place:'места',task:'задания',reward:'награды'};
+ const labels={wish:'мечты',memory:'архивные записи',place:'места',task:'задания',reward:'награды'};
  root.innerHTML='<div class="wishmap-tabs">'+wishKinds.map(x=>'<button class="wishmap-tab '+(x[0]===kind?'active':'')+'" data-wish-tab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>'+
  '<div class="wishmap-toolbar"><div><span class="eyebrow">ВАША ОБЩАЯ КОЛЛЕКЦИЯ</span><p>'+items.length+' '+labels[kind]+' · видно вам обоим</p></div><button class="wishmap-add" data-wish-add="'+kind+'">＋ Добавить</button></div>'+
  (items.length?'<div class="wishmap-list">'+items.map(x=>{
@@ -649,7 +649,7 @@ function renderWishmap(){
  }).join('')+'</div>':'<div class="wishmap-empty"><span>✧</span><strong>Пока здесь пусто</strong><p>Добавьте первые '+labels[kind]+', чтобы собирать вашу общую историю.</p></div>')
 }
 function openWishmapForm(kind){
- const titles={wish:'Новое желание',memory:'Новое воспоминание',place:'Новое место',task:'Новое задание',reward:'Новая награда'};
+ const titles={wish:'Новое желание',memory:'Новая запись в архив',place:'Новое место',task:'Новое задание',reward:'Новая награда'};
  const extra=kind==='reward'?'<label>Стоимость в монетах<input id="wmCost" type="number" min="0" max="1000000" value="50"></label>':'';
  const category=kind==='wish'||kind==='place'?'<label>Категория<input id="wmCategory" maxlength="60" placeholder="Например, путешествия, дом, романтика"></label>':'';
  const date=kind==='wish'||kind==='place'||kind==='memory'?'<label>Дата или срок<input id="wmDate" type="date"></label>':'';
