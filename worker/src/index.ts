@@ -2475,10 +2475,10 @@ async function importantDateReminders(env: Env) {
 
 
 async function eveningMemoryNudge(env: Env) {
-  await env.DB.prepare(\`CREATE TABLE IF NOT EXISTS group_evening_nudge_state (
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_evening_nudge_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, sent_at TEXT,
     PRIMARY KEY(chat_id,day)
-  )\`).run();
+  )`).run();
   const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
   const day=part("year")+"-"+part("month")+"-"+part("day");
