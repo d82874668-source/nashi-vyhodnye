@@ -2753,54 +2753,6 @@ function escapeTelegramHtml(value: string): string {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
-async function morningNewsHeadlines(city: string): Promise<string[]> {
-  const place = city.trim() || "Азербайджан";
-  const queries = [
-    "https://news.google.com/rss/search?q=" + encodeURIComponent('"' + place + '"') + "&hl=ru&gl=AZ&ceid=AZ:ru",
-    "https://www.bing.com/news/search?q=" + encodeURIComponent(place + " новости") + "&format=rss&setlang=ru",
-    "https://news.google.com/rss/search?q=" + encodeURIComponent("Азербайджан новости") + "&hl=ru&gl=AZ&ceid=AZ:ru"
-  ];
-  const seen = new Set<string>();
-  for (const url of queries) {
-    try {
-      const response = await fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(4500) });
-      if (!response.ok) continue;
-      const xml = await response.text();
-      const items = [...xml.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)];
-      const headlines = items.map(match => {
-        const block = match[1];
-        const title = decodeXmlText((block.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i) || [])[1] || "");
-        const linkTag = block.match(/<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i);
-        const linkAttr = block.match(/<link[^>]+href=["']([^"']+)["']/i);
-        let link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
-        const source = decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || "");
-        const dateRaw = decodeXmlText((block.match(/<(?:pubDate|published|updated)\b[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated)>/i) || [])[1] || "");
-        if (!title || !link || !/^https?:\/\//i.test(link)) return "";
-        try {
-          const parsed = new URL(link);
-          const wrapped = parsed.searchParams.get("url");
-          if (wrapped && /^https?:\/\//i.test(wrapped)) link = wrapped;
-        } catch {}
-        let host = "";
-        try { host = new URL(link).hostname.replace(/^www\./,""); } catch {}
-        const published = dateRaw ? new Date(dateRaw) : null;
-        const timeLabel = published && Number.isFinite(published.getTime())
-          ? new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit"}).format(published)
-          : "";
-        const key = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu," ").trim();
-        if (seen.has(key)) return "";
-        seen.add(key);
-        const publisher = source || host || "Источник";
-        const linkLabel = host || "Источник";
-        return "• " + escapeTelegramHtml(title) + " — " + escapeTelegramHtml(publisher) +
-          (timeLabel ? " · " + timeLabel : "") + "\n<a href=\"" + escapeTelegramHtml(link) + "\">Читать на " + escapeTelegramHtml(linkLabel) + "</a>";
-      }).filter(Boolean);
-      if (headlines.length) return headlines.slice(0, 4);
-    } catch (error) { console.warn("Morning news feed failed", error); }
-  }
-  return [];
-}
-
 async function morningCityPlaces(city: string, day: string): Promise<string[]> {
   try {
     const places = await loadKatyushaCatalog();
@@ -2936,10 +2888,6 @@ async function morningGroupDigest(env: Env) {
       const cityPlaces = await morningCityPlaces(String(chat.city || ""), day);
       if (cityPlaces.length) sections.push("📍 ИДЕИ ДЛЯ ВАС СЕГОДНЯ\\nПодобрал реальные места из каталога «Прогулки с Катюшей»:\\n" + cityPlaces.join("\\n"));
 
-      // Try multiple RSS providers and broaden to Azerbaijan if the city feed is empty.
-      const headlines = await morningNewsHeadlines(String(chat.city || "Азербайджан"));
-      if (headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n" + headlines.join("\n"));
-      else sections.push("📰 НОВОСТИ\nСейчас не удалось получить свежие заголовки. Попробуем обновить ленту позже.");
       sections.push("💛 Пусть день будет хорошим! Если планируете прогулку — загляните в меню /menu.");
       const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"),undefined,"HTML");
       if(sent) await env.DB.prepare("UPDATE group_morning_digest_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE chat_id=? AND day=?").bind(chatId,day).run();
