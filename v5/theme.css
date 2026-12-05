@@ -1111,3 +1111,60 @@ html[data-theme="dark"] .splash-loader{background:#575166}
   .modal-card .invite-panel strong{overflow-wrap:anywhere;word-break:break-word}
   .modal-card .outline-btn,.modal-card .primary-btn,.modal-card .quiet-btn{max-width:100%;white-space:normal}
 }
+
+
+/* Final responsive hardening — profile, dialogs and content cards */
+@media (max-width: 650px) {
+  html, body { width: 100%; max-width: 100%; }
+  .app, main, main > section { min-width: 0; max-width: 100%; }
+  .app { width: 100%; overflow-x: clip; }
+  img, video, iframe { max-width: 100%; }
+  .modal-backdrop {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-items: center;
+    width: 100%;
+    max-width: 100%;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    overflow-x: hidden;
+  }
+  .modal-card {
+    justify-self: center;
+    width: 100%;
+    min-width: 0;
+    max-width: min(440px, calc(100vw - 24px));
+    margin: 0;
+    padding: 20px 16px;
+    overflow-x: hidden;
+  }
+  .modal-card > *,
+  .modal-card .modal-form,
+  .modal-card .invite-panel,
+  .modal-card .notify-setting,
+  .modal-card label { min-width: 0; max-width: 100%; }
+  .modal-card .modal-form label { display: grid; width: 100%; }
+  .modal-card .modal-form input,
+  .modal-card .modal-form select,
+  .modal-card .modal-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .modal-card .invite-panel { overflow: hidden; }
+  .modal-card #inviteText { display: block; overflow-wrap: anywhere; word-break: break-word; }
+  .modal-card button,
+  .modal-card a { box-sizing: border-box; max-width: 100%; }
+  .memory-entry { grid-template-columns: minmax(0, 1fr); }
+  .memory-photo { height: 180px; min-height: 0; max-height: 180px; }
+}
+@media (max-width: 370px) {
+  .modal-card { padding: 17px 13px; }
+  .modal-card h2 { font-size: 22px; }
+  .modal-card .invite-panel { padding: 11px; }
+}
+@media (min-width: 651px) {
+  .modal-backdrop { padding: 24px; }
+  .modal-card { width: min(100%, 520px); }
+}
