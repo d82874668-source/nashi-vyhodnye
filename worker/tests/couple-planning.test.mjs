@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation } from "../src/couple-planning.ts";
+import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation, isDirectGroupQuestion } from "../src/couple-planning.ts";
 
 test("2/2 cycle alternates two work days and two rest days", () => {
   const anchor = 1000;
@@ -66,4 +66,17 @@ test("ordinary personal chat and unrelated topics stay quiet", () => {
     "Завтра надо оплатить интернет",
     "У меня сегодня был сложный разговор с коллегой"
   ]) assert.equal(isProactiveGroupConversation(message), false, message);
+});
+
+
+test("direct Russian outing questions are detected without a question mark", () => {
+  for (const message of ["Куда сходить вечером", "Где нам поесть", "Посоветуй кафе", "Как добраться до парка"]) {
+    assert.equal(isDirectGroupQuestion(message), true, message);
+  }
+});
+
+test("ordinary statements are not treated as direct questions", () => {
+  for (const message of ["Сегодня купил телефон", "Завтра работаю", "Хорошая погода"]) {
+    assert.equal(isDirectGroupQuestion(message), false, message);
+  }
 });
