@@ -418,7 +418,7 @@ function openStoryBook(){
  const cover=start?'<p class="story-book-date">Вместе с '+esc(timelineDateLabel(start))+'</p>':'<p class="story-book-date">Наша общая история</p>';
  const summary='<div class="story-book-summary"><span><b>'+events.length+'</b> событий</span><span><b>'+photos+'</b> фотографий</span><span><b>'+Object.keys(groups).filter(x=>x!=='Без даты').length+'</b> лет в книге</span></div>';
  const pages=events.length?chapters:'<p class="empty-state">Пока недостаточно записей. Сохраняйте воспоминания, места и важные события — они соберутся в книгу.</p>';
- overlay('<div class="story-book-content"><div class="story-book-cover"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · АЛЬБОМ ДВОИХ</span><h2>Наша история</h2>'+cover+summary+'<span class="story-book-cover-mark">∞</span></div><div class="story-book-pages">'+pages+'</div>'+(all.length>40?'':'')+'</div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printStoryBook" '+(events.length?'':'disabled')+'>Распечатать / сохранить PDF</button><button class="quiet-btn" id="closeStoryBook">Закрыть</button></div>');
+ overlay('<div class="story-book-content"><div class="story-book-cover"><span class="eyebrow">НАШИ ВЫХОДНЫЕ · АЛЬБОМ ДВОИХ</span><h2>Наша история</h2>'+cover+summary+'<span class="story-book-cover-mark">∞</span></div><div class="story-book-pages">'+pages+'</div>'+'</div><div class="modal-actions story-book-actions"><button class="primary-btn" id="printStoryBook" '+(events.length?'':'disabled')+'>Распечатать / сохранить PDF</button><button class="quiet-btn" id="closeStoryBook">Закрыть</button></div>');
  $('#closeStoryBook').onclick=closeModal;
  $('#printStoryBook').onclick=()=>window.print();
 }
