@@ -2604,7 +2604,8 @@ async function morningGroupDigest(env: Env) {
             const rainMm = Number(d.precipitation_sum?.[index] ?? 0);
             const wind = Number(d.wind_speed_10m_max?.[index] ?? 0);
             const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
-            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));\n            sections.push(morningCoupleIdea({max,rainChance,wind}));
+            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));
+            sections.push(morningCoupleIdea({max,rainChance,wind}));
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
