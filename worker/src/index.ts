@@ -5,7 +5,7 @@ import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
-import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation } from "./couple-planning";
+import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation, isDirectGroupQuestion } from "./couple-planning";
 import { processTelegramPhoto, sendTelegramPhoto } from "./photo-assistant";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; PHOTO_VISION_MODEL?: string; PHOTO_EDIT_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
