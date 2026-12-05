@@ -5,7 +5,7 @@ import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
-import { coupleDayStatus, isContextualGroupFollowup } from "./couple-planning";
+import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation } from "./couple-planning";
 import { processTelegramPhoto, sendTelegramPhoto } from "./photo-assistant";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; PHOTO_VISION_MODEL?: string; PHOTO_EDIT_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
@@ -1805,16 +1805,6 @@ async function rescheduleRecentNote(env: Env, pairId: number, chatId: string | n
   if(!updated.meta.changes)return null;
   return {title:String(note.title),dueAt};
 }
-
-function isProactiveGroupConversation(text: string): boolean {
-  const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
-  if (!value || value.length > 700) return false;
-  // Join naturally when the couple is discussing plans, without reacting to every casual message.
-  return /\b(?:может|давай(?:те)?|го|пошли|пойдем|хотелось бы|хочется|неплохо бы|предлагаю|предлагаем|планируем|думаем|есть идея|есть варианты|кто за|как насчет|куда-нибудь|куда нибудь|куда-то|куда то)\b.{0,140}\b(?:сходить|поехать|погулять|выбраться|развеяться|отдохнуть|в кино|кино|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|клуб|концерт|выставк|на природу|за город|на выходных|вечером|сегодня|завтра|после работы)\b/i.test(value)
-    || /\b(?:скучно|не знаем чем заняться|чем заняться|куда бы выбраться|куда-нибудь выбраться|куда нибудь выбраться|хочется куда-то|хочется куда то|что-нибудь интересное|что нибудь интересное|есть куда сходить|куда можно поехать)\b/i.test(value)
-    || /\b(?:сегодня вечером|завтра вечером|на этих выходных|в ближайшие выходные|после работы)\b.{0,90}\b(?:свободн|встретимся|увидимся|проведем|провести|план|иде|заняться|куда|что делать|может)\b/i.test(value);
-}
-
 
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
