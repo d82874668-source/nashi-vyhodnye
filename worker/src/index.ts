@@ -2507,34 +2507,34 @@ async function morningNewsHeadlines(city: string): Promise<string[]> {
       const response = await fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(4500) });
       if (!response.ok) continue;
       const xml = await response.text();
-      const items = [...xml.matchAll(/<(?:item|entry)\\b[^>]*>([\\s\\S]*?)<\\/(?:item|entry)>/gi)];
+      const items = [...xml.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)];
       const headlines = items.map(match => {
         const block = match[1];
-        const title = decodeXmlText((block.match(/<title(?:\\s[^>]*)?>([\\s\\S]*?)<\\/title>/i) || [])[1] || "");
-        const linkTag = block.match(/<link(?:\\s[^>]*)?>([\\s\\S]*?)<\\/link>/i);
+        const title = decodeXmlText((block.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const linkTag = block.match(/<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i);
         const linkAttr = block.match(/<link[^>]+href=["']([^"']+)["']/i);
         let link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
-        const source = decodeXmlText((block.match(/<source[^>]*>([\\s\\S]*?)<\\/source>/i) || [])[1] || "");
-        const dateRaw = decodeXmlText((block.match(/<(?:pubDate|published|updated)\\b[^>]*>([\\s\\S]*?)<\\/(?:pubDate|published|updated)>/i) || [])[1] || "");
-        if (!title || !link || !/^https?:\\/\\//i.test(link)) return "";
+        const source = decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || "");
+        const dateRaw = decodeXmlText((block.match(/<(?:pubDate|published|updated)\b[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated)>/i) || [])[1] || "");
+        if (!title || !link || !/^https?:\/\//i.test(link)) return "";
         try {
           const parsed = new URL(link);
           const wrapped = parsed.searchParams.get("url");
-          if (wrapped && /^https?:\\/\\//i.test(wrapped)) link = wrapped;
+          if (wrapped && /^https?:\/\//i.test(wrapped)) link = wrapped;
         } catch {}
         let host = "";
-        try { host = new URL(link).hostname.replace(/^www\\./,""); } catch {}
+        try { host = new URL(link).hostname.replace(/^www\./,""); } catch {}
         const published = dateRaw ? new Date(dateRaw) : null;
         const timeLabel = published && Number.isFinite(published.getTime())
           ? new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit"}).format(published)
           : "";
-        const key = title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu," ").trim();
+        const key = title.toLocaleLowerCase("ru-RU").replace(/[^\p{L}\p{N}]+/gu," ").trim();
         if (seen.has(key)) return "";
         seen.add(key);
         const publisher = source || host || "Источник";
         const linkLabel = host || "Источник";
         return "• " + escapeTelegramHtml(title) + " — " + escapeTelegramHtml(publisher) +
-          (timeLabel ? " · " + timeLabel : "") + "\\n<a href=\"" + escapeTelegramHtml(link) + "\">Читать на " + escapeTelegramHtml(linkLabel) + "</a>";
+          (timeLabel ? " · " + timeLabel : "") + "\n<a href=\"" + escapeTelegramHtml(link) + "\">Читать на " + escapeTelegramHtml(linkLabel) + "</a>";
       }).filter(Boolean);
       if (headlines.length) return headlines.slice(0, 4);
     } catch (error) { console.warn("Morning news feed failed", error); }
