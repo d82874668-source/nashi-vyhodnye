@@ -105,6 +105,21 @@
   </div>
   <div class="planner-actions"><button class="primary-btn" id="makePlan">Подобрать идеи <span>↗</span></button><button class="outline-btn surprise-btn" id="surprisePlan">Удиви нас</button><button class="outline-btn surprise-btn" id="homeEvening">Домашний вечер</button></div>
   <div id="planResult" class="plan-result" hidden></div>
+  <section class="assistant-chat" aria-labelledby="assistantTitle">
+    <div class="assistant-chat-heading"><span class="eyebrow">ВАШ ПОМОЩНИК ДЛЯ ДВОИХ</span><h3 id="assistantTitle">Спросить Катюшу</h3><p>Можно писать своими словами: я учту ваш календарь, погоду, планы, желания и прошлые впечатления.</p></div>
+    <div id="assistantMessages" class="assistant-messages" aria-live="polite" aria-relevant="additions text"><div class="assistant-empty">Здесь можно обсудить идею свидания, выбрать занятие, спросить о погоде или сохранить новое предпочтение.</div></div>
+    <div class="assistant-prompts" id="assistantPrompts">
+      <button type="button" data-assistant-prompt="Куда нам сегодня сходить вдвоём?">Куда сходить сегодня?</button>
+      <button type="button" data-assistant-prompt="Придумай нам недорогое романтичное свидание">Недорогое свидание</button>
+      <button type="button" data-assistant-prompt="Что можно придумать на ближайший свободный день с учётом погоды?">Идея на выходной</button>
+    </div>
+    <form id="assistantForm" class="assistant-form">
+      <label class="sr-only" for="assistantQuestion">Сообщение Катюше</label>
+      <textarea id="assistantQuestion" rows="2" maxlength="1500" required placeholder="Напишите Катюше…"></textarea>
+      <button class="primary-btn" type="submit">Отправить <span>↗</span></button>
+    </form>
+    <small class="assistant-footnote">Катюша предложит вариант, но не будет менять ваши планы без подтверждения.</small>
+  </section>
   <p class="planner-disclaimer">Пока это подборка идей, а не бронирование реальных мест.</p>
 </section>
 
