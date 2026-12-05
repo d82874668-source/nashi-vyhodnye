@@ -1240,3 +1240,19 @@ html[data-theme="dark"] .splash-loader{background:#575166}
 .monthly-recap-empty{margin:0;color:var(--muted);font-size:10px}
 .monthly-recap>#openMonthlyRecap{justify-self:start}
 @media(max-width:560px){.monthly-recap{padding:14px}.monthly-recap-head{display:grid}.monthly-recap-nav{justify-content:flex-start}.monthly-recap-stats{gap:5px}.monthly-recap-stats>div{padding:9px 4px}.monthly-recap-stats strong{font-size:18px}}
+
+
+/* Annual yearbook: readable month chapters and print-ready pages */
+.annual-recap .monthly-recap-highlights{margin-bottom:12px}
+.story-book-chapter{break-inside:auto}
+.story-book-year{margin-top:8px;padding:0 0 8px;border-bottom:1px solid var(--line);font:800 17px Manrope,sans-serif;color:var(--accent);text-transform:capitalize}
+.story-book-chapter .story-book-entry{margin-top:9px}
+@media print{
+ #modal .story-book-cover{break-after:page;min-height:68vh;display:flex;flex-direction:column;justify-content:center;border:2px solid #ddd!important;background:#fff!important}
+ #modal .story-book-cover-mark{color:#777!important}
+ #modal .story-book-chapter{break-inside:auto}
+ #modal .story-book-year{break-after:avoid;color:#333!important}
+ #modal .story-book-entry{margin-bottom:8px;border:1px solid #ddd!important}
+ #modal .story-book-entry img{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ #modal .storybook-media{break-inside:avoid}
+}
