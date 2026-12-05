@@ -2590,6 +2590,42 @@ async function morningNewsHeadlines(city: string): Promise<string[]> {
   return [];
 }
 
+async function morningCityPlaces(city: string, day: string): Promise<string[]> {
+  try {
+    const places = await loadKatyushaCatalog();
+    const local = places.filter(p =>
+      cityMatchesCatalog(String(p.city || ""), city) &&
+      !p.is_approx &&
+      p.verification_status !== "unverified" &&
+      p.verification_status !== "rejected" &&
+      p.status !== "inactive"
+    );
+    if (!local.length) return [];
+    const groups: { label: string; test: (p: KatyushaPlace) => boolean }[] = [
+      { label: "Куда сходить", test: p => /museum|attraction|historic|theatre|cultural|monument|viewpoint/i.test(p.category) },
+      { label: "Где погулять", test: p => /park|garden|nature|embankment|square|zoo/i.test(p.category) },
+      { label: "Где перекусить", test: p => /restaurant|cafe|foodcourt/i.test(p.category) }
+    ];
+    const seed = Number(day.replace(/-/g, "")) || 1;
+    const picked: KatyushaPlace[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      const candidates = local.filter(p => groups[i].test(p) && !picked.some(x => x.id === p.id));
+      if (!candidates.length) continue;
+      candidates.sort((a,b) => a.title.localeCompare(b.title,"ru"));
+      picked.push(candidates[(seed + i * 7) % candidates.length]);
+    }
+    return picked.map((p, i) => {
+      const link = p.map_url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.latitude + "," + p.longitude);
+      const meta = [p.address, p.city].filter(Boolean).join(", ");
+      return "• <a href=\"" + escapeTelegramHtml(link) + "\">" + escapeTelegramHtml(p.title) + "</a>" +
+        (meta ? " — " + escapeTelegramHtml(meta) : "");
+    });
+  } catch (error) {
+    console.warn("Morning city places unavailable", error);
+    return [];
+  }
+}
+
 async function morningGroupDigest(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_morning_digest_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -2675,6 +2711,9 @@ async function morningGroupDigest(env: Env) {
         if(tomorrowOccurs) own.push("⏰ Завтра: "+escapeTelegramHtml(String(event.title)));
       }
       if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
+      const cityPlaces = await morningCityPlaces(String(chat.city || ""), day);
+      if (cityPlaces.length) sections.push("📍 ИДЕИ ДЛЯ ВАС СЕГОДНЯ\\nПодобрал реальные места из каталога «Прогулки с Катюшей»:\\n" + cityPlaces.join("\\n"));
+
       // Try multiple RSS providers and broaden to Azerbaijan if the city feed is empty.
       const headlines = await morningNewsHeadlines(String(chat.city || "Азербайджан"));
       if (headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n" + headlines.join("\n"));
