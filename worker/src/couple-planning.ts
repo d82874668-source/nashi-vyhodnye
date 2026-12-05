@@ -27,3 +27,11 @@ export function isProactiveGroupConversation(text: string): boolean {
   const outingWeather = /(?:погода|солнышко|тепло|дождь|снег|ветер|мороз).{0,100}(?:погуля|на улицу|куда|выбраться|парк|прогулк|план)|(?:погуля|на улицу|куда|выбраться|парк|прогулк).{0,100}(?:погода|солнышко|тепло|дождь|снег|ветер|мороз)/iu.test(value);
   return explicitIdea || freeTime || moodOrNeed || outingWeather;
 }
+
+
+export function isDirectGroupQuestion(text: string): boolean {
+  const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").trim();
+  if (!value || value.length > 700) return false;
+  return /[?؟]/u.test(value)
+    || /(?:^|[^\\p{L}\\p{N}_])(?:куда\\s+(?:нам\\s+)?(?:сходить|поехать)|где\\s+(?:нам\\s+)?(?:есть|поесть|отдохнуть|погулять)|что\\s+(?:нам\\s+)?(?:делать|посмотреть|выбрать)|как\\s+(?:нам\\s+)?(?:добраться|организовать|запланировать)|подскажи(?:те)?|посоветуй(?:те)?|помоги(?:те)?|мы\\s+хотим\\s+(?:в|на|куда)|хотим\\s+(?:в|на)\\s+(?:боулинг|кино|ресторан|кафе|спа|парк))(?=$|[^\\p{L}\\p{N}_])/iu.test(value);
+}
