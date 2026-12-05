@@ -2478,6 +2478,29 @@ function decodeXmlText(value: string): string {
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g," ").trim();
 }
 
+function morningBestWeatherWindow(hourly: any, day: string): string {
+  const times: string[] = Array.isArray(hourly?.time) ? hourly.time : [];
+  const rain: number[] = Array.isArray(hourly?.precipitation_probability) ? hourly.precipitation_probability : [];
+  const wind: number[] = Array.isArray(hourly?.wind_speed_10m) ? hourly.wind_speed_10m : [];
+  const temps: number[] = Array.isArray(hourly?.temperature_2m) ? hourly.temperature_2m : [];
+  const candidates = times.map((time, i) => ({ time, i, rain: Number(rain[i] ?? 100), wind: Number(wind[i] ?? 100), temp: Number(temps[i] ?? 0) }))
+    .filter(x => x.time.startsWith(day) && Number(x.time.slice(11,13)) >= 9 && Number(x.time.slice(11,13)) <= 20 && x.rain < 35 && x.wind < 30)
+    .sort((a,b) => (a.rain + a.wind * 0.5) - (b.rain + b.wind * 0.5));
+  if (!candidates.length) return "🌧️ Удобного сухого окна для долгой прогулки сегодня не видно.";
+  const best = candidates[0];
+  const hour = Number(best.time.slice(11,13));
+  const end = Math.min(21, hour + 2);
+  return "🕒 Лучшее окно для выхода: примерно " + String(hour).padStart(2,"0") + ":00–" + String(end).padStart(2,"0") + ":00 (осадки около " + Math.round(best.rain) + "%).";
+}
+
+function morningCoupleIdea(args: { max: number; rainChance: number; wind: number }): string {
+  if (args.rainChance >= 45 || args.max <= 7 || args.wind >= 30)
+    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nВыберите уютное место в помещении: кафе, кино, боулинг или SPA. Перед выходом проверьте часы работы и бронирование.";
+  if (args.max >= 18 && args.rainChance < 25 && args.wind < 25)
+    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПогода подходит для прогулки: можно выбрать парк, набережную или красивый городской маршрут.";
+  return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПодойдёт короткая прогулка с остановкой в уютном кафе. Возьмите лёгкую верхнюю одежду.";
+}
+
 function morningWeatherAdvice(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number; code: number }): string {
   const { min, max, feels, rainChance, rainMm, wind, code } = args;
   const wet = rainChance >= 40 || rainMm >= 0.5 || (code >= 51 && code <= 82);
@@ -2581,7 +2604,7 @@ async function morningGroupDigest(env: Env) {
             const rainMm = Number(d.precipitation_sum?.[index] ?? 0);
             const wind = Number(d.wind_speed_10m_max?.[index] ?? 0);
             const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
-            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice);
+            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));\n            sections.push(morningCoupleIdea({max,rainChance,wind}));
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
