@@ -1147,11 +1147,11 @@ async function tgDeleteMessage(env: Env, chat: number, messageId: number): Promi
   } catch (error) { console.warn("Telegram menu message deletion failed", error); return false; }
 }
 
-async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number) {
+async function tgChatSend(env: Env, chat: number, text: string, replyTo?: number, parseMode?: "HTML") {
   try {
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chat, text: formatTelegramText(text).slice(0, 3900), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) })
+      body: JSON.stringify({ chat_id: chat, text: formatTelegramText(text).slice(0, 3900), ...(parseMode ? { parse_mode: parseMode } : {}), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) })
     });
     return r.ok && (await r.json() as any).ok === true;
   } catch { return false; }
@@ -2490,6 +2490,10 @@ function morningWeatherAdvice(args: { min: number; max: number; feels: number; r
   return "👟 Погода в целом подходит для прогулки, но ориентируйтесь на остальные условия.";
 }
 
+function escapeTelegramHtml(value: string): string {
+  return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
 async function morningNewsHeadlines(city: string): Promise<string[]> {
   const place = city.trim() || "Азербайджан";
   const queries = [
@@ -2497,23 +2501,42 @@ async function morningNewsHeadlines(city: string): Promise<string[]> {
     "https://www.bing.com/news/search?q=" + encodeURIComponent(place + " новости") + "&format=rss&setlang=ru",
     "https://news.google.com/rss/search?q=" + encodeURIComponent("Азербайджан новости") + "&hl=ru&gl=AZ&ceid=AZ:ru"
   ];
+  const seen = new Set<string>();
   for (const url of queries) {
     try {
       const response = await fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" }, signal: AbortSignal.timeout(4500) });
       if (!response.ok) continue;
       const xml = await response.text();
-      const items = [...xml.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)];
+      const items = [...xml.matchAll(/<(?:item|entry)\\b[^>]*>([\\s\\S]*?)<\\/(?:item|entry)>/gi)];
       const headlines = items.map(match => {
         const block = match[1];
-        const title = decodeXmlText((block.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i) || [])[1] || "");
-        const linkTag = block.match(/<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i);
+        const title = decodeXmlText((block.match(/<title(?:\\s[^>]*)?>([\\s\\S]*?)<\\/title>/i) || [])[1] || "");
+        const linkTag = block.match(/<link(?:\\s[^>]*)?>([\\s\\S]*?)<\\/link>/i);
         const linkAttr = block.match(/<link[^>]+href=["']([^"']+)["']/i);
-        const link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
-        const source = decodeXmlText((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || "");
-        if (!title || !link || !/^https?:\/\//i.test(link)) return "";
-        return "• " + title + (source ? " — " + source : "") + "\n" + link;
+        let link = decodeXmlText(linkTag?.[1] || linkAttr?.[1] || "");
+        const source = decodeXmlText((block.match(/<source[^>]*>([\\s\\S]*?)<\\/source>/i) || [])[1] || "");
+        const dateRaw = decodeXmlText((block.match(/<(?:pubDate|published|updated)\\b[^>]*>([\\s\\S]*?)<\\/(?:pubDate|published|updated)>/i) || [])[1] || "");
+        if (!title || !link || !/^https?:\\/\\//i.test(link)) return "";
+        try {
+          const parsed = new URL(link);
+          const wrapped = parsed.searchParams.get("url");
+          if (wrapped && /^https?:\\/\\//i.test(wrapped)) link = wrapped;
+        } catch {}
+        let host = "";
+        try { host = new URL(link).hostname.replace(/^www\\./,""); } catch {}
+        const published = dateRaw ? new Date(dateRaw) : null;
+        const timeLabel = published && Number.isFinite(published.getTime())
+          ? new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit"}).format(published)
+          : "";
+        const key = title.toLocaleLowerCase("ru-RU").replace(/[^\\p{L}\\p{N}]+/gu," ").trim();
+        if (seen.has(key)) return "";
+        seen.add(key);
+        const publisher = source || host || "Источник";
+        const linkLabel = host || "Источник";
+        return "• " + escapeTelegramHtml(title) + " — " + escapeTelegramHtml(publisher) +
+          (timeLabel ? " · " + timeLabel : "") + "\\n<a href=\"" + escapeTelegramHtml(link) + "\">Читать на " + escapeTelegramHtml(linkLabel) + "</a>";
       }).filter(Boolean);
-      if (headlines.length) return [...new Set(headlines)].slice(0, 4);
+      if (headlines.length) return headlines.slice(0, 4);
     } catch (error) { console.warn("Morning news feed failed", error); }
   }
   return [];
@@ -2598,9 +2621,9 @@ async function morningGroupDigest(env: Env) {
       for(const event of events){
         const original=String(event.event_date||"");
         const occurs=Number(event.repeat_yearly)===1 ? original.slice(5)===day.slice(5) : original===day;
-        if(occurs) own.push("🎉 Сегодня: "+String(event.title));
+        if(occurs) own.push("🎉 Сегодня: "+escapeTelegramHtml(String(event.title)));
         const tomorrowOccurs=Number(event.repeat_yearly)===1 ? original.slice(5)===tomorrow.slice(5) : original===tomorrow;
-        if(tomorrowOccurs) own.push("⏰ Завтра: "+String(event.title));
+        if(tomorrowOccurs) own.push("⏰ Завтра: "+escapeTelegramHtml(String(event.title)));
       }
       if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
       // Try multiple RSS providers and broaden to Azerbaijan if the city feed is empty.
@@ -2608,7 +2631,7 @@ async function morningGroupDigest(env: Env) {
       if (headlines.length) sections.push("📰 НОВОСТИ ГОРОДА И РЕГИОНА\n" + headlines.join("\n"));
       else sections.push("📰 НОВОСТИ\nСейчас не удалось получить свежие заголовки. Попробуем обновить ленту позже.");
       sections.push("💛 Пусть день будет хорошим! Если планируете прогулку — загляните в меню /menu.");
-      const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"));
+      const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"),undefined,"HTML");
       if(sent) await env.DB.prepare("UPDATE group_morning_digest_state SET status='sent',sent_at=CURRENT_TIMESTAMP,locked_until=0 WHERE chat_id=? AND day=?").bind(chatId,day).run();
       else await env.DB.prepare("DELETE FROM group_morning_digest_state WHERE chat_id=? AND day=?").bind(chatId,day).run();
     }catch(error){
