@@ -439,6 +439,31 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       throw e;
     }
   }
+  if (m === "GET" && path === "/assistant/history") {
+    const pairId = pairOf(u);
+    const chatId = "web:" + pairId;
+    const rows = await db.prepare("SELECT cm.id,cm.role,cm.content,cm.tg_id,u.name AS author_name FROM chat_messages cm LEFT JOIN users u ON u.tg_id=cm.tg_id WHERE cm.chat_id=? AND cm.pair_id=? ORDER BY cm.id DESC LIMIT 40").bind(chatId,pairId).all();
+    return json({ messages: (rows.results as any[]).reverse().map(row => ({
+      id: row.id,
+      role: row.role === "assistant" ? "assistant" : "user",
+      content: String(row.content || ""),
+      author: row.role === "assistant" ? "Катюша" : String(row.author_name || "Участник")
+    })) });
+  }
+  if (m === "POST" && path === "/assistant") {
+    const pairId = pairOf(u);
+    const question = str(body.message, 1500, true);
+    const chatId = "web:" + pairId;
+    const capturedPreference = !!extractCouplePreference(question);
+    const answer = await chatAssistantReply(env, chatId, pairId, Number(u.tg_id), String(u.name || "Участник").slice(0, 80), question);
+    // Preference captures return early inside chatAssistantReply; preserve those turns in the shared web conversation too.
+    if (capturedPreference) {
+      await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(chatId,pairId,Number(u.tg_id),question.slice(0,1500)).run();
+      await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(chatId,pairId,answer.slice(0,3900)).run();
+      await db.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)").bind(chatId,chatId).run();
+    }
+    return json({ answer });
+  }
   if (m === "POST" && path === "/ai") {
     try {
     if (!["today", "weekend", "surprise", "weather_changed", "new"].includes(body.mode)) throw new HttpErr(400, "Некорректный режим");
@@ -1222,7 +1247,7 @@ async function createChatLinkCode(env: Env, tgId: number) {
 }
 
 
-async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId: number, userName: string, question: string): Promise<string> {
+async function chatAssistantReply(env: Env, chatId: number | string, pairId: number, tgId: number, userName: string, question: string): Promise<string> {
   const db = env.DB;
   const parsedReview = extractPlaceReview(question);
   if (parsedReview) {
@@ -1440,7 +1465,7 @@ async function chatAssistantReply(env: Env, chatId: number, pairId: number, tgId
   };
   const cfg = await readAdminConfig(db);
   const system = [
-    "Ты — Катюша, дружелюбный AI-помощник пары в Telegram-чате проекта «Наши выходные».",
+    "Ты — Катюша, дружелюбный AI-помощник пары в общем чате и приложении проекта «Наши выходные».",
     "Отвечай по-русски, тепло, естественно, с лёгким юмором и без навязчивой романтики. Не изображай реального человека.",
     "Ты общаешься с парой. Учитывай имя автора текущего сообщения и общий контекст, но не приписывай одному партнёру слова другого.",
     "В связанном общем чате тебе доступна расширенная недавняя переписка обоих партнёров. Используй её как память разговора: отслеживай тему, уже предложенные варианты, ограничения, даты, бюджет, предпочтения и решения; понимай короткие ответы, местоимения и продолжение обсуждения, не переспрашивай то, что уже ясно. Если пользователь пишет «другое», «не то», «ещё варианты», «подешевле», «давай», «согласен», «а если дождь?» или похожую короткую фразу, определи смысл по предыдущим репликам и продолжи именно эту тему. Не повторяй уже предложенные варианты. Учитывай автора каждой реплики, но не приписывай одному партнёру слова другого и не делай выводов о согласии второго без его слов. Если в переписке обсуждают дату, бюджет или вариант отдыха, помоги сравнить варианты и сформулировать общий следующий шаг. Ты можешь сама ненавязчиво подключиться к обсуждению досуга, если система передала тебе сообщение как подходящее для проактивного ответа; не перебивай бытовой и посторонний разговор.",
