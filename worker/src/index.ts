@@ -2711,6 +2711,17 @@ async function morningGroupDigest(env: Env) {
         if(tomorrowOccurs) own.push("⏰ Завтра: "+escapeTelegramHtml(String(event.title)));
       }
       if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
+      const cityKey = String(chat.city || "").toLocaleLowerCase("ru").replace(/ё/g,"е").trim();
+      const eventLinks = [
+        { label: "Event.Gun — концерты, театр, выставки и мастер-классы", url: "https://event.gun.az/en" },
+        { label: "iTicket — билеты и расписание событий", url: "https://iticket.az/en" }
+      ];
+      if (/баку|baku/.test(cityKey)) eventLinks[0] = { label: "Афиша Баку — события по датам и категориям", url: "https://event.gun.az/en/baki" };
+      const eventsBlock = "🎟️ АФИША СОБЫТИЙ\\nАктуальные мероприятия и билеты в вашем городе:\\n" +
+        eventLinks.map(x => "• <a href=\"" + escapeTelegramHtml(x.url) + "\">" + escapeTelegramHtml(x.label) + "</a>").join("\\n") +
+        "\\nПеред поездкой проверьте дату, время и наличие билетов на странице организатора.";
+      sections.push(eventsBlock);
+
       const cityPlaces = await morningCityPlaces(String(chat.city || ""), day);
       if (cityPlaces.length) sections.push("📍 ИДЕИ ДЛЯ ВАС СЕГОДНЯ\\nПодобрал реальные места из каталога «Прогулки с Катюшей»:\\n" + cityPlaces.join("\\n"));
 
