@@ -2628,26 +2628,73 @@ async function weeklyWishNudge(env: Env) {
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
   const date=part("year")+"-"+part("month")+"-"+part("day");
   const hour=Number(part("hour")), minute=Number(part("minute"));
-  const weekday=new Date(date+"T12:00:00+04:00").getDay();
-  if(weekday!==6 || hour!==11 || minute>10) return;
+  if(new Date(date+"T12:00:00+04:00").getDay()!==6 || hour!==11 || minute>10) return;
   const weekStart=new Date(date+"T12:00:00+04:00");
   weekStart.setDate(weekStart.getDate()-((weekStart.getDay()+6)%7));
   const week=weekStart.toISOString().slice(0,10);
-  const chats:any[]=(await env.DB.prepare("SELECT chat_id,pair_id FROM couple_chats").all()).results;
+  const chats:any[]=(await env.DB.prepare("SELECT cc.chat_id,cc.pair_id,p.city,p.start_date,p.lat,p.lon FROM couple_chats cc JOIN pairs p ON p.id=cc.pair_id").all()).results;
   for(const chat of chats){
     const chatId=String(chat.chat_id), pairId=Number(chat.pair_id);
-    const wish:any=await env.DB.prepare(`SELECT id,title,category,progress,target_date,created_at
-      FROM wishmap_items
-      WHERE pair_id=? AND kind='wish' AND completed=0 AND progress<100
+    const wish:any=await env.DB.prepare(`SELECT id,title,description,category,progress,target_date,created_at
+      FROM wishmap_items WHERE pair_id=? AND kind='wish' AND completed=0 AND progress<100
         AND created_at<=datetime('now','-14 days')
       ORDER BY created_at ASC,id ASC LIMIT 1`).bind(pairId).first();
     if(!wish) continue;
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO group_weekly_wish_nudge_state(chat_id,wish_id,week) VALUES(?,?,?)").bind(chatId,Number(wish.id),week).run();
     if(!claim.meta.changes) continue;
-    const progress=Math.max(0,Math.min(100,Number(wish.progress)||0));
-    const category=wish.category ? " · "+String(wish.category) : "";
-    const message="💛 Одна из ваших общих мечт всё ещё ждёт своего часа\n\n«"+String(wish.title).replace(/[<>]/g,"")+"»"+category+"\nПрогресс: "+progress+"%.\n\nМожет, сегодня выберете самый маленький первый шаг? Если захотите, я помогу превратить эту мечту в план — сам ничего добавлять не буду.";
     try{
+      let details:any={};
+      try{details=JSON.parse(String(wish.description||"{}"))||{};}catch{}
+      const title=String(wish.title||"ваша общая мечта").replace(/[<>]/g,"").slice(0,120);
+      const category=String(details.category||details.cat||wish.category||"").toLocaleLowerCase("ru");
+      const description=String(details.note||details.description||"").slice(0,300);
+      const progress=Math.max(0,Math.min(100,Number(details.progress??details.prog??wish.progress)||0));
+      const budget:any=await env.DB.prepare("SELECT value FROM couple_preferences WHERE pair_id=? AND kind='budget' ORDER BY created_at DESC,id DESC LIMIT 1").bind(pairId).first();
+      const budgetText=String(budget?.value||"").trim();
+      const todayNumber=dnum(date);
+      const upcoming=await status(env,pairId,String(chat.start_date||date),Array.from({length:7},(_,i)=>todayNumber+i));
+      const planRows:any[]=(await env.DB.prepare("SELECT day FROM plans WHERE pair_id=? AND day>=? AND day<=?").bind(pairId,date,upcoming[6]?.day||date).all()).results;
+      const busy=new Set(planRows.map(x=>String(x.day)));
+      const freeDay=upcoming.find(x=>(x.status==="rest"||x.status==="vacation")&&!busy.has(x.day));
+      let forecastText="";
+      let weatherSuitable=true;
+      if(freeDay && chat.lat!=null && chat.lon!=null){
+        try{
+          const forecast=await weather(Number(chat.lat),Number(chat.lon));
+          const i=(forecast.daily?.time||[]).indexOf(freeDay.day);
+          if(i>=0){
+            const code=Number(forecast.daily.weather_code[i]);
+            const rain=Number(forecast.daily.precipitation_probability_max?.[i]||0);
+            const wind=Number(forecast.daily.wind_speed_10m_max?.[i]||0);
+            const max=forecast.daily.temperature_2m_max?.[i];
+            weatherSuitable=rain<50&&wind<40&&code<61&&!(code>=71&&code<=86)&&code<95;
+            forecastText=" На "+freeDay.day+" прогноз: "+weatherDescription(code)+", до "+max+"°C"+(rain?" и вероятность осадков "+rain+"%":"")+".";
+          }
+        }catch(error){console.warn("Wish nudge weather unavailable",pairId,error);}
+      }
+      const lower=(title+" "+category+" "+description).toLocaleLowerCase("ru");
+      let step="";
+      if(/путешеств|поезд|отпуск|тур|съездить|слетать|море|другой город/.test(lower)){
+        step="Первый шаг на 10 минут: выбрать примерные даты и сравнить два варианта дороги. Пока без бронирования.";
+      }else if(/купить|покупк|приобрести|машин|телефон|техник|вещь/.test(lower)){
+        step="Первый шаг: определить комфортный предел бюджета и посмотреть 2–3 варианта, не покупая сразу.";
+      }else if(/ресторан|кафе|ужин|завтрак|попробовать кухн|дегустац/.test(lower)){
+        step="Первый шаг: сохранить три подходящих места и выбрать одно, которое хочется посетить первым.";
+      }else if(/дом|ремонт|обустро|интерьер|комнат/.test(lower)){
+        step="Первый шаг: выбрать одну небольшую часть задачи и прикинуть, что можно сделать за час.";
+      }else if(/выуч|изуч|курс|язык|научиться|обучен/.test(lower)){
+        step="Первый шаг: найти один короткий вводный урок и выделить на него 15 минут.";
+      }else if(/прогул|пикник|пляж|парк|велосипед|поход|природ/.test(lower)){
+        step=weatherSuitable
+          ? "Первый шаг: выбрать короткий маршрут и договориться, сколько времени хотите провести на прогулке."
+          : "Пока погода не очень подходит для долгой прогулки. Первый шаг: сохранить маршрут и выбрать запасной вариант в помещении.";
+      }else{
+        step="Первый шаг на 10–15 минут: вместе решить, какое самое маленькое действие приблизит вас к этой цели, и записать его.";
+      }
+      const dateText=freeDay?" Ближайший свободный день по вашему графику — "+freeDay.day+".":" На ближайшую неделю свободный день по графику пока не нашёлся — можно пока сделать небольшой подготовительный шаг.";
+      const budgetLine=budgetText?" Учту ваш сохранённый ориентир по бюджету: "+budgetText+".":"";
+      const detailsLine=description?"\nИз заметки: "+description:"";
+      const message="💛 Кажется, у этой общей мечты давно не было маленького шага\n\n«"+title+"»\nПрогресс: "+progress+"%."+detailsLine+"\n\n"+step+dateText+forecastText+budgetLine+"\n\nЕсли идея подходит, напишите — помогу составить конкретный план. Ничего не добавляю без вашего согласия.";
       const sent=await tgChatSend(env,Number(chat.chat_id),message);
       if(sent) await env.DB.prepare("UPDATE group_weekly_wish_nudge_state SET sent_at=CURRENT_TIMESTAMP WHERE chat_id=? AND wish_id=? AND week=?").bind(chatId,Number(wish.id),week).run();
       else await env.DB.prepare("DELETE FROM group_weekly_wish_nudge_state WHERE chat_id=? AND wish_id=? AND week=?").bind(chatId,Number(wish.id),week).run();
