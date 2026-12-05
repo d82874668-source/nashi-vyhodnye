@@ -2618,6 +2618,46 @@ async function monthlyCoupleRecap(env: Env) {
   }
 }
 
+
+async function weeklyWishNudge(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_weekly_wish_nudge_state (
+    chat_id TEXT NOT NULL, wish_id INTEGER NOT NULL, week TEXT NOT NULL,
+    sent_at TEXT, PRIMARY KEY(chat_id,wish_id,week)
+  )`).run();
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
+  const date=part("year")+"-"+part("month")+"-"+part("day");
+  const hour=Number(part("hour")), minute=Number(part("minute"));
+  const weekday=new Date(date+"T12:00:00+04:00").getDay();
+  if(weekday!==6 || hour!==11 || minute>10) return;
+  const weekStart=new Date(date+"T12:00:00+04:00");
+  weekStart.setDate(weekStart.getDate()-((weekStart.getDay()+6)%7));
+  const week=weekStart.toISOString().slice(0,10);
+  const chats:any[]=(await env.DB.prepare("SELECT chat_id,pair_id FROM couple_chats").all()).results;
+  for(const chat of chats){
+    const chatId=String(chat.chat_id), pairId=Number(chat.pair_id);
+    const wish:any=await env.DB.prepare(`SELECT id,title,category,progress,target_date,created_at
+      FROM wishmap_items
+      WHERE pair_id=? AND kind='wish' AND completed=0 AND progress<100
+        AND created_at<=datetime('now','-14 days')
+      ORDER BY created_at ASC,id ASC LIMIT 1`).bind(pairId).first();
+    if(!wish) continue;
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO group_weekly_wish_nudge_state(chat_id,wish_id,week) VALUES(?,?,?)").bind(chatId,Number(wish.id),week).run();
+    if(!claim.meta.changes) continue;
+    const progress=Math.max(0,Math.min(100,Number(wish.progress)||0));
+    const category=wish.category ? " · "+String(wish.category) : "";
+    const message="💛 Одна из ваших общих мечт всё ещё ждёт своего часа\n\n«"+String(wish.title).replace(/[<>]/g,"")+"»"+category+"\nПрогресс: "+progress+"%.\n\nМожет, сегодня выберете самый маленький первый шаг? Если захотите, я помогу превратить эту мечту в план — сам ничего добавлять не буду.";
+    try{
+      const sent=await tgChatSend(env,Number(chat.chat_id),message);
+      if(sent) await env.DB.prepare("UPDATE group_weekly_wish_nudge_state SET sent_at=CURRENT_TIMESTAMP WHERE chat_id=? AND wish_id=? AND week=?").bind(chatId,Number(wish.id),week).run();
+      else await env.DB.prepare("DELETE FROM group_weekly_wish_nudge_state WHERE chat_id=? AND wish_id=? AND week=?").bind(chatId,Number(wish.id),week).run();
+    }catch(error){
+      console.error("Weekly wish nudge failed",chatId,wish.id,error);
+      await env.DB.prepare("DELETE FROM group_weekly_wish_nudge_state WHERE chat_id=? AND wish_id=? AND week=?").bind(chatId,Number(wish.id),week).run();
+    }
+  }
+}
+
 async function eveningMemoryNudge(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_evening_nudge_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, sent_at TEXT,
@@ -2923,6 +2963,13 @@ export default {
       }
       if (Number(parts.find(x=>x.type==="day")?.value||"0") === 1 && hour === "10" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await monthlyCoupleRecap(env); } catch (error) { console.error("Monthly couple recap failed", error); }
+      }
+      const localParts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+      const localHour=localParts.find(x=>x.type==="hour")?.value;
+      const localMinute=Number(localParts.find(x=>x.type==="minute")?.value||"0");
+      const localDate=localParts.find(x=>x.type==="year")?.value+"-"+localParts.find(x=>x.type==="month")?.value+"-"+localParts.find(x=>x.type==="day")?.value;
+      if (new Date(localDate+"T12:00:00+04:00").getDay() === 6 && localHour === "11" && localMinute >= 0 && localMinute <= 10) {
+        try { await weeklyWishNudge(env); } catch (error) { console.error("Weekly wish nudge failed",error); }
       }
       if (hour === "20" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await eveningMemoryNudge(env); } catch (error) { console.error("Evening memory nudge failed",error); }
