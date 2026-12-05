@@ -2567,6 +2567,56 @@ async function importantDateReminders(env: Env) {
 }
 
 
+async function monthlyCoupleRecap(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_monthly_recap_state (
+    chat_id TEXT NOT NULL, month TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+    sent_at TEXT, PRIMARY KEY(chat_id,month)
+  )`).run();
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
+  if(part("day")!=="01" || Number(part("hour"))!==10 || Number(part("minute"))>10) return;
+  const currentYear=Number(part("year")),currentMonth=Number(part("month"));
+  const previous=new Date(Date.UTC(currentYear,currentMonth-2,1));
+  const month=previous.toISOString().slice(0,7),start=month+"-01";
+  const next=new Date(Date.UTC(previous.getUTCFullYear(),previous.getUTCMonth()+1,1)).toISOString().slice(0,10);
+  const monthLabel=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",month:"long",year:"numeric"}).format(new Date(start+"T12:00:00+04:00"));
+  const chats:any[]=(await env.DB.prepare("SELECT chat_id,pair_id FROM couple_chats").all()).results;
+  for(const chat of chats){
+    const chatId=String(chat.chat_id),pairId=Number(chat.pair_id);
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO group_monthly_recap_state(chat_id,month,status) VALUES(?,?,'pending')").bind(chatId,month).run();
+    if(!claim.meta.changes) continue;
+    try{
+      const [memory,plan,places,photos,videos]=await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) n FROM memories WHERE pair_id=? AND day>=? AND day<?").bind(pairId,start,next).first<any>(),
+        env.DB.prepare("SELECT COUNT(*) n FROM plans WHERE pair_id=? AND day>=? AND day<?").bind(pairId,start,next).first<any>(),
+        env.DB.prepare("SELECT COUNT(*) n FROM place_reviews WHERE pair_id=? AND substr(created_at,1,10)>=? AND substr(created_at,1,10)<?").bind(pairId,start,next).first<any>(),
+        env.DB.prepare("SELECT COUNT(*) n FROM memory_attachments a JOIN memories m ON m.id=a.memory_id WHERE a.pair_id=? AND m.day>=? AND m.day<? AND a.kind='photo'").bind(pairId,start,next).first<any>(),
+        env.DB.prepare("SELECT COUNT(*) n FROM memory_attachments a JOIN memories m ON m.id=a.memory_id WHERE a.pair_id=? AND m.day>=? AND m.day<? AND a.kind='video'").bind(pairId,start,next).first<any>()
+      ]);
+      const m=Number(memory?.n||0),p=Number(plan?.n||0),v=Number(places?.n||0),ph=Number(photos?.n||0),vi=Number(videos?.n||0);
+      const total=m+p+v;
+      const plural=(n:number,one:string,few:string,many:string)=>n%10===1&&n%100!==11?one:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?few:many;
+      const lines=["💛 ИТОГИ ВАШЕГО МЕСЯЦА","\n"+monthLabel.charAt(0).toLocaleUpperCase("ru-RU")+monthLabel.slice(1)+" — ещё одна глава вашей общей истории."];
+      if(total){
+        lines.push("\nЗа месяц вы сохранили:");
+        if(m) lines.push("• "+m+" "+plural(m,"воспоминание","воспоминания","воспоминаний"));
+        if(p) lines.push("• "+p+" "+plural(p,"совместный план","совместных плана","совместных планов"));
+        if(v) lines.push("• "+v+" "+plural(v,"оценённое место","оценённых места","оценённых мест"));
+        if(ph+vi) lines.push("• "+(ph+vi)+" "+plural(ph+vi,"медиафайл","медиафайла","медиафайлов")+" — "+ph+" фото и "+vi+" видео");
+        lines.push("\nКаждая запись — маленькая часть вашей истории. Загляните в «Воспоминания», чтобы перечитать этот месяц: https://nashi-vyhodnye.d82874668.workers.dev");
+      }else{
+        lines.push("\nВ прошлом месяце пока нет сохранённых записей. Пусть следующий будет полон новых прогулок, открытий и моментов вдвоём.");
+      }
+      const sent=await tgChatSend(env,Number(chat.chat_id),lines.join("\n"));
+      if(sent) await env.DB.prepare("UPDATE group_monthly_recap_state SET status='sent',sent_at=CURRENT_TIMESTAMP WHERE chat_id=? AND month=?").bind(chatId,month).run();
+      else await env.DB.prepare("DELETE FROM group_monthly_recap_state WHERE chat_id=? AND month=?").bind(chatId,month).run();
+    }catch(error){
+      console.error("Monthly couple recap failed",chatId,error);
+      await env.DB.prepare("DELETE FROM group_monthly_recap_state WHERE chat_id=? AND month=?").bind(chatId,month).run();
+    }
+  }
+}
+
 async function eveningMemoryNudge(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_evening_nudge_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, sent_at TEXT,
@@ -2869,6 +2919,9 @@ export default {
       }
       if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await reminders(env); } catch (error) { console.error("Daily reminders failed",error); }
+      }
+      if (Number(parts.find(x=>x.type==="day")?.value||"0") === 1 && hour === "10" && Number(minute) >= 0 && Number(minute) <= 10) {
+        try { await monthlyCoupleRecap(env); } catch (error) { console.error("Monthly couple recap failed", error); }
       }
       if (hour === "20" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await eveningMemoryNudge(env); } catch (error) { console.error("Evening memory nudge failed",error); }
