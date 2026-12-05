@@ -5,6 +5,7 @@ import { v5Files } from "./v5-assets";
 import { isDay, yearlyOccurrence } from "./date-utils";
 import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
+import { coupleDayStatus, isContextualGroupFollowup } from "./couple-planning";
 import { processTelegramPhoto, sendTelegramPhoto } from "./photo-assistant";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; PHOTO_VISION_MODEL?: string; PHOTO_EDIT_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
@@ -250,7 +251,7 @@ const mood = (t: number, rain: number, wind: number): [string, string[]] =>
 
 async function status(env: Env, pid: number, start: string, days: number[]) {
   const ov = new Map<string, string>(); (await env.DB.prepare("SELECT day,kind FROM overrides WHERE pair_id=?").bind(pid).all()).results.forEach((r: any) => ov.set(r.day, r.kind));
-  return days.map(n => ({ day: iso(n), status: ov.get(iso(n)) || ((((n - dnum(start)) % 4) + 4) % 4 < 2 ? "work" : "rest") }));
+  return days.map(n => ({ day: iso(n), status: coupleDayStatus(n, dnum(start), ov.get(iso(n))) }));
 }
 
 async function api(req: Request, env: Env, path: string): Promise<Response> {
@@ -1814,18 +1815,7 @@ function isProactiveGroupConversation(text: string): boolean {
     || /\b(?:сегодня вечером|завтра вечером|на этих выходных|в ближайшие выходные|после работы)\b.{0,90}\b(?:свободн|встретимся|увидимся|проведем|провести|план|иде|заняться|куда|что делать|может)\b/i.test(value);
 }
 
-function isContextualGroupFollowup(text: string, history: any[]): boolean {
-  const value = String(text || "").toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
-  if (!value || value.length > 220) return false;
-  // Short replies and constraints refer to the active topic, even when they are not phrased as questions.
-  const shortFollowup = /^(?:(?:а\s+)?(?:давай(?:те)?|го|другое|другой вариант|еще|еще варианты|не то|не подходит|подешевле|дешевле|дорого|дороговато|поближе|подальше|попозже|пораньше|согласен|согласна|я за|мы за|можно|нельзя|а если|а туда|а там|а сколько|а где|а как|а что насчет|тогда|ок|окей|хорошо|да|нет|не хочу|не хочется|не сейчас|не сегодня|уже были|мы там были|далековато|это далеко|это близко|слишком дорого|слишком далеко|поздно|рано|холодно|жарко|дождь|если дождь|без машины|с машиной)|(?:первый|второй|третий|последний)\s+(?:вариант|место|пункт)|вариант\s*(?:№\s*)?[1-5]|(?:без машины|на машине|пешком|на такси|на автобусе|в помещении|на улице|с собакой|с детьми|для двоих|подробнее|расскажи подробнее|давай туда|берем этот|берем|выбираем этот))[.!?,\s]*$/i.test(value);
-  if (!shortFollowup) return false;
-  // Require a recent leisure thread, so "да" in an unrelated conversation stays untouched.
-  return history.slice(-12).some((entry: any) => {
-    const content = String(entry.content || "").toLocaleLowerCase("ru").replace(/ё/g, "е");
-    return /\b(?:выходн|досуг|куда сходить|куда поехать|погуля|развлеч|кино|фильм|кафе|ресторан|боулинг|картинг|каток|спа|хамам|парк|квест|концерт|свидани|места рядом|идея отдыха|вариант отдыха|куда-нибудь выбраться|отдохнуть вдвоем|отдохнуть вдвоем|бюджет|стоимость|цена|погода|маршрут|прогулк)\b/i.test(content);
-  });
-}
+
 async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   let text = String(msg?.text || msg?.caption || "").trim();
   const voice = msg?.voice || msg?.audio;
