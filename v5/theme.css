@@ -1099,3 +1099,15 @@ html[data-theme="dark"] .splash-loader{background:#575166}
 .memory-attachment small{display:block;padding:7px 9px;font-size:11px;line-height:1.4;color:var(--muted,#777)}
 .storybook-media{max-width:420px}
 .timeline-media{max-width:520px}
+
+
+/* Mobile Telegram WebApp: keep the profile dialog and its controls inside the viewport. */
+@media(max-width:650px){
+  .modal-backdrop{box-sizing:border-box;width:100%;padding:12px;overflow-y:auto;align-items:center}
+  .modal-card{box-sizing:border-box;width:100%;max-width:440px;min-width:0;max-height:calc(100dvh - 24px);padding:20px;overflow-x:hidden;overflow-y:auto}
+  .modal-card *{box-sizing:border-box;min-width:0}
+  .modal-card .invite-panel,.modal-card .modal-form,.modal-card .notify-setting{width:100%;max-width:100%}
+  .modal-card .modal-form input,.modal-card .modal-form select,.modal-card .modal-form textarea{width:100%;max-width:100%}
+  .modal-card .invite-panel strong{overflow-wrap:anywhere;word-break:break-word}
+  .modal-card .outline-btn,.modal-card .primary-btn,.modal-card .quiet-btn{max-width:100%;white-space:normal}
+}
