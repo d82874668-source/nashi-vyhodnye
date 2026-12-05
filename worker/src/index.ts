@@ -2198,12 +2198,42 @@ async function captureMemoryInboxMessage(env: Env, msg: any): Promise<boolean> {
   const result = await env.DB.prepare("INSERT OR IGNORE INTO memory_inbox(pair_id,tg_id,message_id,day,kind,content,file_id,mime_type,file_size) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(Number(user.pair_id),Number(msg.from.id),Number(msg.message_id||0),bakuDay(),kind,content,fileId,String(media?.mime_type || (photo ? "image/jpeg" : "")),fileSize||null).run();
   if (result.meta.changes && media && kind === "video") {
-    await tgSend(env,Number(msg.chat.id),"Видео добавлено в дневную подборку."+(content?"\nПодпись: "+content:""));
+    const inboxId = Number(result.meta.last_row_id || 0);
+    await tgSend(env,Number(msg.chat.id),
+      "Видео получила! Пока оно находится во временной подборке и НЕ добавлено в общие воспоминания."+(content?"\nПодпись: "+content:"")+"\n\nЧто сделать с видео?",
+      { inline_keyboard: [[{text:"Сохранить в воспоминания",callback_data:"memitem:save:"+inboxId},{text:"Удалить видео",callback_data:"memitem:delete:"+inboxId}]] });
     return true;
   }
   // Telegram albums arrive as separate updates sharing media_group_id. Stage every image and do not send each one to the AI photo analyzer.
   if (result.meta.changes && media && kind === "photo" && msg.media_group_id) return true;
   return false;
+}
+
+async function handleMemoryItemCallback(env: Env, q: any): Promise<boolean> {
+  const data = String(q?.data || "");
+  if (!data.startsWith("memitem:")) return false;
+  const match = data.match(/^memitem:(save|delete):(\\d+)$/);
+  const chatId = Number(q?.message?.chat?.id || 0);
+  const tgId = Number(q?.from?.id || 0);
+  if (!match || !chatId || !tgId) return true;
+  const itemId = Number(match[2]);
+  const item: any = await env.DB.prepare("SELECT * FROM memory_inbox WHERE id=? AND tg_id=? AND kind='video' AND draft_id IS NULL").bind(itemId,tgId).first();
+  if (!item) { await tgAnswerCallback(env,String(q.id),"Видео уже обработано или удалено."); return true; }
+  const member: any = await env.DB.prepare("SELECT pair_id FROM users WHERE tg_id=?").bind(tgId).first();
+  if (!member?.pair_id || Number(member.pair_id)!==Number(item.pair_id)) { await tgAnswerCallback(env,String(q.id),"Нет доступа к этому видео."); return true; }
+  await tgAnswerCallback(env,String(q.id));
+  if (match[1] === "delete") {
+    await env.DB.prepare("DELETE FROM memory_inbox WHERE id=?").bind(itemId).run();
+    await tgSend(env,chatId,"Видео удалено из временной подборки. В воспоминания оно не попадало.");
+    return true;
+  }
+  const memory: any = await env.DB.prepare("INSERT INTO memories(pair_id,title,day,rating,comment,place,photo) VALUES(?, 'Наш день', ?, 5, ?, '', '')").bind(Number(item.pair_id),bakuDay(),String(item.content||"")).run();
+  const memoryId = Number(memory.meta.last_row_id);
+  await env.DB.prepare("INSERT INTO memory_attachments(memory_id,pair_id,kind,file_id,mime_type,access_key,caption) VALUES(?,?,?,?,?,?,?)")
+    .bind(memoryId,Number(item.pair_id),"video",String(item.file_id),String(item.mime_type||"video/mp4"),memoryAccessKey(),String(item.content||"").slice(0,1000)).run();
+  await env.DB.prepare("DELETE FROM memory_inbox WHERE id=?").bind(itemId).run();
+  await tgSend(env,chatId,"Готово! Видео сохранено в общие воспоминания за "+bakuDay()+". Откройте приложение → Профиль → Наши воспоминания.");
+  return true;
 }
 async function handleMemoryDraftCallback(env: Env, q: any): Promise<boolean> {
   const data = String(q?.data||"");
@@ -2266,6 +2296,7 @@ async function webhook(req: Request, env: Env) {
   }
   if (upd.inline_query) { await handleInlineQuery(env, upd.inline_query); return new Response("ok"); }
   const msg = upd.message;
+  if (upd.callback_query && await handleMemoryItemCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleMemoryDraftCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleMoviePickerCallback(env, upd.callback_query)) return new Response("ok");
   if (upd.callback_query && await handleGroupMenuCallback(env, upd.callback_query)) return new Response("ok");
