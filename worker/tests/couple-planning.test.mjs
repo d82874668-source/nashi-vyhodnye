@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coupleDayStatus, isContextualGroupFollowup } from "../src/couple-planning.ts";
+import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation } from "../src/couple-planning.ts";
 
 test("2/2 cycle alternates two work days and two rest days", () => {
   const anchor = 1000;
@@ -46,4 +46,24 @@ test("ordinary questions and long messages are not classified as short follow-up
   const history = [{ role: "user", content: "Куда сходить вечером?" }];
   assert.equal(isContextualGroupFollowup("Посоветуй хороший ресторан", history), false);
   assert.equal(isContextualGroupFollowup("а можно что-нибудь другое и подробно рассказать почему", history), false);
+});
+
+
+test("the assistant can naturally join broader hints about free time and mood", () => {
+  for (const message of [
+    "У меня сегодня выходной, а чем заняться — не знаю",
+    "Дома сидеть надоело",
+    "После работы хочется куда-нибудь выбраться",
+    "Скучно сегодня",
+    "Погода хорошая, можно погулять"
+  ]) assert.equal(isProactiveGroupConversation(message), true, message);
+});
+
+test("ordinary personal chat and unrelated topics stay quiet", () => {
+  for (const message of [
+    "Я сегодня купил новый телефон",
+    "Как прошёл твой рабочий день?",
+    "Завтра надо оплатить интернет",
+    "У меня сегодня был сложный разговор с коллегой"
+  ]) assert.equal(isProactiveGroupConversation(message), false, message);
 });
