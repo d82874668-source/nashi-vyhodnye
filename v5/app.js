@@ -456,7 +456,7 @@ function renderYearlyRecap(){
  const photos=events.reduce((n,x)=>n+(x.photo?1:0)+(x.attachments||[]).filter(a=>a.kind==='photo').length,0);
  label.textContent=String(year);
  stats.innerHTML=[['События',events.length],['Воспоминания',memories.length],['Фото',photos],['Места',places.length],['Планы',plans.length],['Мечты',wishes.length]].map(([name,value])=>'<div><strong>'+value+'</strong><small>'+name+'</small></div>').join('');
- const months=new Set(events.map(x=>String(x.date||'').slice(0,7)).filter(x=>/^\\d{4}-\\d{2}$/.test(x)));
+ const months=new Set(events.map(x=>String(x.date||'').slice(0,7)).filter(x=>x.length===7&&x[4]==='-'&&x.slice(0,4)===String(year)));
  const first=memories[0]||events[0];
  copy.textContent=events.length?'За '+year+' год у вас '+events.length+' '+recapPlural(events.length,'совместное событие','совместных события','совместных событий')+'. Вы сохранили '+memories.length+' '+recapPlural(memories.length,'воспоминание','воспоминания','воспоминаний')+', открыли '+places.length+' '+recapPlural(places.length,'новое место','новых места','новых мест')+', создали '+plans.length+' '+recapPlural(plans.length,'общий план','общих плана','общих планов')+' и исполнили '+wishes.length+' '+recapPlural(wishes.length,'мечту','мечты','мечт')+'. '+(first?.title?'Одна из глав этой истории — «'+first.title+'».':'')+' Вы были активны в '+months.size+' месяцах года.':'За '+year+' год пока нет сохранённых совместных событий. Когда будете добавлять воспоминания, планы и открытия, здесь появится ваша общая летопись.';
  const featured=events.filter(x=>x.type==='memory'||x.type==='wish'||x.type==='place').slice(0,4);
