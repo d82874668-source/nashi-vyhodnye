@@ -2474,6 +2474,31 @@ async function importantDateReminders(env: Env) {
 }
 
 
+async function eveningMemoryNudge(env: Env) {
+  await env.DB.prepare(\`CREATE TABLE IF NOT EXISTS group_evening_nudge_state (
+    chat_id TEXT NOT NULL, day TEXT NOT NULL, sent_at TEXT,
+    PRIMARY KEY(chat_id,day)
+  )\`).run();
+  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"00";
+  const day=part("year")+"-"+part("month")+"-"+part("day");
+  const hour=Number(part("hour")), minute=Number(part("minute"));
+  if(hour!==20 || minute>10) return;
+  const chats:any[]=(await env.DB.prepare("SELECT chat_id,pair_id FROM couple_chats").all()).results;
+  for(const chat of chats){
+    const chatId=String(chat.chat_id), pairId=Number(chat.pair_id);
+    const existing=await env.DB.prepare("SELECT sent_at FROM group_evening_nudge_state WHERE chat_id=? AND day=?").bind(chatId,day).first();
+    if(existing) continue;
+    const pending:any=await env.DB.prepare("SELECT COUNT(*) n FROM memory_inbox WHERE pair_id=? AND day=? AND draft_id IS NULL").bind(pairId,day).first();
+    const count=Number(pending?.n||0);
+    if(count<1) continue;
+    const message="🌙 НЕ ЗАБУДЬТЕ СОХРАНИТЬ МОМЕНТЫ ДНЯ\n\nЗа сегодня у вас накопилось материалов: "+count+". Фото, видео и заметки можно собрать в общую историю пары командой «Добавь в воспоминания за сегодня».\n\nНичего не пропадёт — материалы останутся в чате, пока вы не добавите их в воспоминания.";
+    const sent=await tgChatSend(env,Number(chat.chat_id),message);
+    if(sent) await env.DB.prepare("INSERT OR IGNORE INTO group_evening_nudge_state(chat_id,day,sent_at) VALUES(?,?,CURRENT_TIMESTAMP)").bind(chatId,day).run();
+  }
+}
+
+
 function decodeXmlText(value: string): string {
   return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g," ").trim();
 }
@@ -2701,6 +2726,9 @@ export default {
       }
       if (hour === "09" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await reminders(env); } catch (error) { console.error("Daily reminders failed",error); }
+      }
+      if (hour === "20" && Number(minute) >= 0 && Number(minute) <= 10) {
+        try { await eveningMemoryNudge(env); } catch (error) { console.error("Evening memory nudge failed",error); }
       }
     })());
   },
