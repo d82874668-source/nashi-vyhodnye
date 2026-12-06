@@ -2941,10 +2941,6 @@ async function morningCityPlaces(city: string, day: string): Promise<string[]> {
 async function telegramWebhookWatchdog(env: Env): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const expectedUrl = env.WEBAPP_URL.replace(/\/$/, "") + "/tg";
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS worker_health_state (
-    key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
-  )`).run();
-
   let status = "ok";
   let detail = "";
   try {
