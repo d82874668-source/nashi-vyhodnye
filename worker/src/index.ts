@@ -129,7 +129,7 @@ const DEFAULT_ADMIN_CONFIG = {
     categories: {
       active: ["pc_club","ice_rink","karting","quad_bikes","bowling","billiards","arcade","laser_tag","trampoline_park","climbing","paintball","horse_riding","ski_slope","ski_resort","bar","pub","nightclub","hookah_lounge"],
       romantic: ["zoo","aquarium","horse_riding","restaurant","cafe","park","spa","spa_center","bathhouse","massage","wine_bar","museum","mini_golf","bowling","billiards"],
-      calm: ["cinema","billiards","spa","spa_center","sauna","bathhouse","massage","pottery","aquarium","zoo","museum","escape_room","pc_club","wine_bar"],
+      calm: ["cinema","billiards","spa","spa_center","sauna","bathhouse","massage","pottery","aquarium","zoo","museum","pc_club","wine_bar"],
       default: ["zoo","aquarium","pc_club","ice_rink","quad_bikes","horse_riding","trampoline_park","adventure_park","theme_park","ski_slope","ski_resort","karting","bowling","billiards","mini_golf","spa_center","bathhouse","bar","pub","nightclub","wine_bar","cafe"]
     } },
   ai: { enabled: true, provider: "auto", openrouterModel: "openai/gpt-4o-mini", groqModel: "llama-3.3-70b-versatile", googleModel: "gemini-2.5-flash", temperature: 0.2, systemPrompt: "" }
