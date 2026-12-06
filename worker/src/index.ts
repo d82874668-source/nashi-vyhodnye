@@ -1636,7 +1636,12 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
   }});
   const ordered = cfg.ai.provider==="auto" ? providers : [...providers.filter(p=>p.name===cfg.ai.provider),...providers.filter(p=>p.name!==cfg.ai.provider)];
   if(cfg.ai.enabled) for(const provider of ordered){try{
-    const answer=(await provider.run()).trim().slice(0,3900);
+    let answer=(await provider.run()).trim().slice(0,3400);
+    if (/РЕЖИМ РЕЦЕПТА|подбери рецепт строго из этих продуктов/i.test(question)) {
+      const title = answer.split(/\r?\n/).map(line => line.replace(/^\s*(?:#+\s*|\*+|\d+[.)]\s*)/g, "").replace(/\*+/g, "").trim()).find(line => line.length >= 3 && line.length <= 100) || "рецепт из доступных продуктов";
+      const query = encodeURIComponent(title + " рецепт");
+      answer += "\n\n**Наглядно:**\nФото блюда: https://www.google.com/search?tbm=isch&q=" + query + "\nВидео приготовления: https://www.youtube.com/results?search_query=" + encodeURIComponent(title + " пошаговое приготовление");
+    }
     await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,tgId,question.slice(0,1500)).run();
     await db.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'assistant',?)").bind(String(chatId),pairId,0,answer).run();
     await db.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 30)").bind(String(chatId),String(chatId)).run();
