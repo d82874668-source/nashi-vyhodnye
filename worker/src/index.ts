@@ -78,7 +78,13 @@ async function loadCityEvents(city: string, fromDay: string, throughDay: string)
   ];
   const parseDate = (value: string) => {
     const m = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
-    return m ? `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}` : null;
+    if (m) return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
+    const months: Record<string,string> = {january:"01",february:"02",march:"03",april:"04",may:"05",june:"06",july:"07",august:"08",september:"09",october:"10",november:"11",december:"12"};
+    const en = value.match(/^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i) || value.match(/^([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i);
+    if (!en) return null;
+    const day = /^\d/.test(en[1]) ? en[1] : en[2];
+    const month = months[/^\d/.test(en[1]) ? en[2].toLowerCase() : en[1].toLowerCase()];
+    return month ? en[3]+"-"+month+"-"+day.padStart(2,"0") : null;
   };
   const clean = (value: string) => value.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/\s+/g," ").trim();
   const results: any[] = [];
@@ -93,7 +99,8 @@ async function loadCityEvents(city: string, fromDay: string, throughDay: string)
         if (title.length < 5 || title.length > 180 || /^(home|all events|buy ticket|register|concert|theatre|exhibition|festival|kids|sports|menu|search|az|en|ru)$/i.test(title)) continue;
         const tail = clean(html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000));
         const combined = title + " " + tail;
-        const dates = [...combined.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/g)].map(x=>parseDate(x[1])).filter(Boolean) as string[];
+        if (feed.name === "Invitation.az" && !/baku|bakı|baki/i.test(combined)) continue;
+        const dates = [...combined.matchAll(/\b(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})\b/gi)].map(x=>parseDate(x[1])).filter(Boolean) as string[];
         if (!dates.length) continue;
         const start = dates[0], end = dates.length > 1 ? dates[1] : dates[0];
         if (end < fromDay || start > throughDay) continue;
