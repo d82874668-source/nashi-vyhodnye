@@ -1542,6 +1542,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
   const system = [
     "Ты — Катюша, дружелюбный AI-помощник пары в общем чате и приложении проекта «Наши выходные».",
     "Отвечай по-русски, тепло, естественно, с лёгким юмором и без навязчивой романтики. Не изображай реального человека.",
+    "Если пользователь просит рецепт или перечисляет продукты после твоего вопроса о продуктах, переключись в режим готовки. Сначала при запросе рецепта спроси, какие продукты есть. После списка предложи один простой рецепт строго из перечисленных ингредиентов: не добавляй даже соль, масло, воду, специи, сахар, соусы или украшения, если их нет в списке. Перечисли точный состав и количества только из списка, затем шаги и время. Не уходи в темы досуга и не предлагай докупить продукты. Если список не позволяет приготовить полноценное блюдо, честно объясни это и предложи самый близкий вариант, который можно сделать только из указанного.",
     "Для сообщений в Telegram используй обычные переносы строк, не печатай буквальные символы \\n. Для выделения заголовков используй **жирный текст**; не используй Markdown-таблицы и сложную разметку.",
     "Ты общаешься с парой. Учитывай имя автора текущего сообщения и общий контекст, но не приписывай одному партнёру слова другого.",
     "В связанном общем чате тебе доступна расширенная недавняя переписка обоих партнёров. Используй её как память разговора: отслеживай тему, уже предложенные варианты, ограничения, даты, бюджет, предпочтения и решения; понимай короткие ответы, местоимения и продолжение обсуждения, не переспрашивай то, что уже ясно. Если пользователь пишет «другое», «не то», «ещё варианты», «подешевле», «давай», «согласен», «а если дождь?» или похожую короткую фразу, определи смысл по предыдущим репликам и продолжи именно эту тему. Не повторяй уже предложенные варианты. Учитывай автора каждой реплики, но не приписывай одному партнёру слова другого и не делай выводов о согласии второго без его слов. Если в переписке обсуждают дату, бюджет или вариант отдыха, помоги сравнить варианты и сформулировать общий следующий шаг. Ты можешь сама ненавязчиво подключиться к обсуждению досуга, если система передала тебе сообщение как подходящее для проактивного ответа; не перебивай бытовой и посторонний разговор.",
@@ -1621,7 +1622,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
   const prompt = JSON.stringify({ pair_context: context, couple_profile: coupleProfile, couple_decision_history: decisionHistory, repeated_decision_patterns: repeatedDecisionPatterns, current_author: userName || "участник пары", message: question });
   const providers: Array<{name:string;run:()=>Promise<string>}> = [];
   if (env.OPENROUTER_API_KEY) providers.push({name:"openrouter",run:async()=>{
-    const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.55,max_tokens:550}),signal:AbortSignal.timeout(18000)});
+    const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"Content-Type":"application/json","HTTP-Referer":env.WEBAPP_URL,"X-Title":"Наши выходные"},body:JSON.stringify({model:cfg.ai.openrouterModel,messages:[{role:"system",content:system},...history,{role:"user",content:prompt}],temperature:0.35,max_tokens:850}),signal:AbortSignal.timeout(18000)});
     if(!r.ok)throw new Error("OpenRouter HTTP "+r.status);const j:any=await r.json();const t=j.choices?.[0]?.message?.content;if(!t)throw new Error("Empty AI response");return String(t);
   }});
   if (env.GROQ_API_KEY) providers.push({name:"groq",run:async()=>{
@@ -1855,6 +1856,39 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
 }
 
 
+
+function isRecipeIntent(text: string): boolean {
+  return /(?:\bрецепт(?:ы|а|ов)?\b|что\s+(?:можно\s+)?приготовить|чтобы\s+приготовить|чем\s+накормить)/iu.test(String(text||""));
+}
+function isRecipeIngredientsQuestion(text: string): boolean {
+  const value=String(text||"").toLocaleLowerCase("ru");
+  return /какие продукты|что из продуктов|перечислите продукты|напишите список продуктов|что у вас есть из продуктов/.test(value);
+}
+function recipeGenerationPrompt(ingredients: string): string {
+  return "РЕЖИМ РЕЦЕПТА. Пользователь перечислил продукты: "+ingredients.slice(0,1200)+". Составь один реально выполнимый рецепт, используя ТОЛЬКО перечисленные продукты. КРИТИЧЕСКИ ВАЖНО: не добавляй ни одного ингредиента, которого нет в списке — включая соль, перец, масло, воду, сахар, специи, соусы, зелень и украшения. Не предлагай необязательные добавки и замены. Если без какого-то продукта блюдо невозможно, выбери другой рецепт из того же списка. Не скрывай продукты в формулировках «по вкусу» или «для подачи». В начале перечисли состав и количества, и проверь, что каждый ингредиент есть в исходном списке; затем дай короткие пошаговые инструкции и время приготовления. Не спрашивай о продуктах повторно.";
+}
+async function recipeFlow(env: Env, chatId: number, pairId: number, tgId: number, author: string, text: string, history: any[]): Promise<"prompted"|"cooked"|null> {
+  const lastAssistant=[...history].reverse().find((row:any)=>row.role==="assistant");
+  if (lastAssistant && isRecipeIngredientsQuestion(String(lastAssistant.content||"")) && !isRecipeIntent(text)) {
+    const ingredients=String(text||"").trim().slice(0,1200);
+    if (ingredients.length < 2) return null;
+    const answer=await chatAssistantReply(env,chatId,pairId,tgId,author,recipeGenerationPrompt(ingredients));
+    await tgChatSend(env,chatId,answer);
+    return "cooked";
+  }
+  if (isRecipeIntent(text)) {
+    const answer="Конечно! Давай приготовим что-нибудь из того, что уже есть дома. Какие продукты у вас есть? Перечислите всё, что можно использовать — я подберу рецепт строго из этого списка, без дополнительных ингредиентов.";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,?,'user',?)").bind(String(chatId),pairId,tgId,text.slice(0,1500)),
+      env.DB.prepare("INSERT INTO chat_messages(chat_id,pair_id,tg_id,role,content) VALUES(?,?,0,'assistant',?)").bind(String(chatId),pairId,answer)
+    ]);
+    await env.DB.prepare("DELETE FROM chat_messages WHERE chat_id=? AND id NOT IN (SELECT id FROM chat_messages WHERE chat_id=? ORDER BY id DESC LIMIT 40)").bind(String(chatId),String(chatId)).run();
+    await tgChatSend(env,chatId,answer);
+    return "prompted";
+  }
+  return null;
+}
+
 function isNoteRescheduleIntent(text: string): boolean {
   return /(?:поменяй|перенеси|измени|сдвинь|перепланируй|поставь)\s+(?:дату|время|напоминание|на)/iu.test(String(text||""));
 }
@@ -1946,8 +1980,11 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
   // Answer explicit requests and proactively join natural conversations about shared leisure.
   // Ordinary chatter stays silent; a short cooldown prevents the assistant from dominating the group.
   const recentConversationRows: any[] = (await env.DB.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? AND created_at>=datetime('now','-25 minutes') ORDER BY id DESC LIMIT 16").bind(String(msg.chat.id)).all()).results || [];
+  const recipeHistory = [...recentConversationRows].reverse();
+  const lastAssistantMessage = [...recipeHistory].reverse().find((row:any)=>row.role==="assistant");
+  const recipeFollowup = !!lastAssistantMessage && isRecipeIngredientsQuestion(String(lastAssistantMessage.content||""));
   const contextualFollowup = isContextualGroupFollowup(text, recentConversationRows.reverse());
-  const directQuestion = isDirectGroupQuestion(text) || contextualFollowup;
+  const directQuestion = isDirectGroupQuestion(text) || contextualFollowup || isRecipeIntent(text) || recipeFollowup;
   const proactiveConversation = isProactiveGroupConversation(text);
   if (proactiveConversation && !mention && !repliedToBot && !directQuestion) {
     const recentAssistant: any = await env.DB.prepare("SELECT id FROM chat_messages WHERE chat_id=? AND role='assistant' AND created_at>=datetime('now','-4 minutes') ORDER BY id DESC LIMIT 1").bind(String(msg.chat.id)).first();
@@ -1987,6 +2024,21 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     ? text.replace(new RegExp("@"+botUsername, "gi"), "")
     : text).trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
+  const recipeMessageId=Number(msg.message_id||0);
+  if (isRecipeIntent(clean) || recipeFollowup) {
+    const recipeLock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),recipeMessageId).run();
+    if(!recipeLock.meta.changes)return true;
+    try {
+      await tgChatAction(env,msg.chat.id,"typing");
+      const recipeResult=await recipeFlow(env,Number(msg.chat.id),Number(binding.pair_id),Number(msg.from.id),author,clean,recipeHistory);
+      if(recipeResult) return true;
+      await tgChatSend(env,msg.chat.id,"Напишите, пожалуйста, список продуктов через запятую — я подберу рецепт только из них.");
+      return true;
+    } catch(error) {
+      await env.DB.prepare("DELETE FROM group_task_messages WHERE chat_id=? AND message_id=?").bind(String(msg.chat.id),recipeMessageId).run();
+      throw error;
+    }
+  }
   if (isMovieRecommendationIntent(clean)) {
     await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
     return true;
@@ -2134,6 +2186,18 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   await env.DB.prepare("DELETE FROM group_task_messages WHERE created_at < datetime('now','-30 days')").run();
   const lock = await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id), messageId).run();
   if (!lock.meta.changes) return true;
+  const recipeHistoryRows:any[]=(await env.DB.prepare("SELECT role,content FROM chat_messages WHERE chat_id=? AND created_at>=datetime('now','-25 minutes') ORDER BY id DESC LIMIT 12").bind(String(msg.chat.id)).all()).results || [];
+  const recipeHistory=recipeHistoryRows.reverse();
+  const lastRecipeAssistant=[...recipeHistory].reverse().find((row:any)=>row.role==="assistant");
+  const recipeFollowup=!!lastRecipeAssistant && isRecipeIngredientsQuestion(String(lastRecipeAssistant.content||""));
+  if(isRecipeIntent(question)||recipeFollowup){
+    try{
+      await tgChatAction(env,Number(msg.chat.id),"typing");
+      const recipeResult=await recipeFlow(env,Number(msg.chat.id),Number(user.pair_id),Number(msg.from.id),String(msg.from.first_name||user.name||"").slice(0,80),question,recipeHistory);
+      if(!recipeResult) await tgSend(env,Number(msg.chat.id),"Напишите, пожалуйста, список продуктов через запятую — я подберу рецепт только из них.");
+    }catch(error){console.error("Private recipe assistant failed",error);await tgSend(env,Number(msg.chat.id),"Не получилось подобрать рецепт. Попробуйте отправить список продуктов ещё раз.");}
+    return true;
+  }
   const rescheduled = await rescheduleRecentNote(env,Number(user.pair_id),null,question);
   if(rescheduled){
     const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(rescheduled.dueAt*1000));
