@@ -249,6 +249,27 @@ async function sendAssistantQuestion(question){
  finally{input.disabled=false;setBusy(button,false);input.focus()}
 }
 
+function renderRecipeAnswer(host,value){
+ host.replaceChildren();
+ const text=String(value||''),urlPattern=/https?:\/\/[^\s<>"']+/g;
+ let cursor=0,match;
+ while((match=urlPattern.exec(text))){
+  if(match.index>cursor)host.append(document.createTextNode(text.slice(cursor,match.index)));
+  const raw=match[0].replace(/[),.!?]+$/,'');
+  const trailing=match[0].slice(raw.length);
+  try{
+   const url=new URL(raw);
+   if(url.protocol==='https:'||url.protocol==='http:'){
+    const link=document.createElement('a');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent=/youtube\.com/.test(url.hostname)?'Открыть видео на YouTube':'Посмотреть фото блюда';host.append(link);
+   }else host.append(document.createTextNode(raw));
+  }catch{host.append(document.createTextNode(raw))}
+  if(trailing)host.append(document.createTextNode(trailing));
+  cursor=match.index+match[0].length;
+ }
+ if(cursor<text.length)host.append(document.createTextNode(text.slice(cursor)));
+ const html=host.innerHTML.replace(/\n/g,'<br>');
+ host.innerHTML=html;
+}
 $('#recipeForm')?.addEventListener('submit',async event=>{
  event.preventDefault();
  if(!requireTelegram())return;
@@ -258,7 +279,7 @@ $('#recipeForm')?.addEventListener('submit',async event=>{
  setBusy(button,true);input.disabled=true;result.hidden=false;result.textContent='Подбираю рецепт только из этих продуктов…';
  try{
   const response=await api('/assistant',{method:'POST',body:JSON.stringify({message:'Подбери рецепт строго из этих продуктов, не добавляй никаких других ингредиентов: '+ingredients})});
-  result.textContent=response.answer||'Не удалось получить рецепт. Попробуйте ещё раз.';
+  renderRecipeAnswer(result,response.answer||'Не удалось получить рецепт. Попробуйте ещё раз.');
   await loadAssistantHistory();
  }catch(error){result.textContent=error.message||'Не удалось подобрать рецепт. Попробуйте ещё раз.'}
  finally{input.disabled=false;setBusy(button,false)}
