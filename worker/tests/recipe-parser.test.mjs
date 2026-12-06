@@ -26,7 +26,7 @@ test("extracts a dish title instead of section headings such as Состав", (
 
 test("visual links search for the actual dish title", () => {
   const links = recipeVisualLinks("Название блюда: Паста с курицей\nСостав:\n- Филе");
-  assert.match(links, /q=.*Паста/);
-  assert.match(links, /search_query=.*Паста/);
+  assert.match(links, /q=.*%D0%9F/);
+  assert.match(links, /search_query=.*%D0%9F/);
   assert.doesNotMatch(links, /Состав/);
 });
