@@ -1256,3 +1256,15 @@ html[data-theme="dark"] .splash-loader{background:#575166}
  #modal .story-book-entry img{print-color-adjust:exact;-webkit-print-color-adjust:exact}
  #modal .storybook-media{break-inside:avoid}
 }
+
+
+/* Ingredient-only recipe section */
+.recipes-section{scroll-margin-top:24px}
+.recipe-card{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--paper);color:var(--ink);box-shadow:var(--card-shadow)}
+.recipe-form{display:grid;gap:10px}
+.recipe-form label{font:700 13px/1.35 Manrope;color:var(--ink)}
+.recipe-form textarea{width:100%;min-height:86px;resize:vertical;padding:13px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font:500 13px/1.5 "DM Sans",sans-serif}
+.recipe-form small{font-size:10px;line-height:1.5;color:var(--muted)}
+.recipe-form .primary-btn{width:100%;margin-top:3px}
+.recipe-result{margin-top:15px;padding:15px;border-radius:12px;background:var(--surface);color:var(--ink);font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:520px){.recipe-card{padding:14px}.recipe-result{font-size:12px}}
