@@ -2024,6 +2024,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     ? text.replace(new RegExp("@"+botUsername, "gi"), "")
     : text).trim().slice(0,1500);
   if (!clean) { await tgChatSend(env,msg.chat.id,"Я на связи! Что хотите узнать или придумать? 😊",msg.message_id); return true; }
+  const author = String(msg.from.first_name||"").slice(0,80);
   const recipeMessageId=Number(msg.message_id||0);
   if (isRecipeIntent(clean) || recipeFollowup) {
     const recipeLock=await env.DB.prepare("INSERT OR IGNORE INTO group_task_messages(chat_id,message_id) VALUES(?,?)").bind(String(msg.chat.id),recipeMessageId).run();
@@ -2043,7 +2044,6 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     await startMoviePicker(env,Number(msg.chat.id),Number(msg.from.id));
     return true;
   }
-  const author = String(msg.from.first_name||"").slice(0,80);
   const rescheduled = await rescheduleRecentNote(env,Number(binding.pair_id),String(msg.chat.id),clean);
   if(rescheduled){
     const when=new Intl.DateTimeFormat("ru-RU",{timeZone:"Asia/Baku",weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}).format(new Date(rescheduled.dueAt*1000));
