@@ -1390,7 +1390,10 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
   const nearbyPlaces: any[] = [];
   let placeSearchRadius = 0;
   const isAlternativeFollowup = /^(?:(?:(?:предложи|покажи|дай|подбери)\s+)?(?:еще|ещё)(?:\s+(?:вариант(?:ы)?|мест(?:а)?|иде(?:ю|и))?)|другое|друг(?:ой|ие|ую)\s+вариант(?:ы)?|что-нибудь\s+другое|давай\s+другое|не\s+то|не\s+подходит)[.!?\s]*$/i.test(String(question||"").trim());
-  const recentOutingRequest = isAlternativeFollowup && history.slice(-12).some((entry:any)=>entry.role==="user" && /куда\s+(?:сходить|поехать)|что\s+посетить|чем\s+заняться|выходн|прогулк|свидани|кафе|ресторан|кино|предложи.{0,30}(?:мест|ид|вариант)|подбери.{0,30}(?:мест|ид|вариант)/i.test(entry.content));
+  const recentOutingRequest = isAlternativeFollowup && (
+    history.slice(-12).some((entry:any)=>entry.role==="user" && /куда\s+(?:сходить|поехать)|что\s+посетить|чем\s+заняться|выходн|прогулк|свидани|кафе|ресторан|кино|предложи.{0,30}(?:мест|ид|вариант)|подбери.{0,30}(?:мест|ид|вариант)/i.test(entry.content)) ||
+    history.slice(-6).some((entry:any)=>entry.role==="assistant" && /идеи для вас|куда сходить|места из каталога|вариант для прогулки|подобрал.{0,30}(?:мест|вариант|иде)/i.test(entry.content))
+  );
   const asksForPlaces = /куда\s+(?:сходить|поехать)|что\s+посетить|посоветуй.{0,30}(?:мест|кафе|ресторан)|места?\s+(?:рядом|поблизости)|кафе|ресторан|кино|прогулк|свидани|чем\s+заняться|план\s+на\s+выходн|идеи?.{0,20}выходн/i.test(question) || recentOutingRequest;
   if(asksForPlaces && pair.lat!=null && pair.lon!=null){
     try {
