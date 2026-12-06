@@ -1268,3 +1268,5 @@ html[data-theme="dark"] .splash-loader{background:#575166}
 .recipe-form .primary-btn{width:100%;margin-top:3px}
 .recipe-result{margin-top:15px;padding:15px;border-radius:12px;background:var(--surface);color:var(--ink);font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:520px){.recipe-card{padding:14px}.recipe-result{font-size:12px}}
+
+.recipe-result a{display:inline-block;margin:3px 8px 3px 0;color:var(--deep);font-weight:700;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
