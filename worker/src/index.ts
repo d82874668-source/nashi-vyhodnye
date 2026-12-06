@@ -2256,14 +2256,22 @@ async function handlePrivateAssistantMessage(env: Env, msg: any): Promise<boolea
   }
   return true;
 }
-async function tgEnableInlineUpdates(env: Env): Promise<void> {
+async function tgEnableInlineUpdates(env: Env): Promise<boolean> {
   try {
     const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/setWebhook", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: env.WEBAPP_URL.replace(/\/$/, "") + "/tg", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "inline_query"], drop_pending_updates: false })
     });
-    if (!response.ok) console.error("Telegram webhook inline update setup failed", response.status, (await response.text()).slice(0, 500));
-  } catch (error) { console.error("Telegram webhook inline update setup failed", error); }
+    const data: any = await response.json().catch(() => null);
+    if (!response.ok || data?.ok !== true) {
+      console.error("Telegram webhook setup failed", response.status, data?.description || "unknown Telegram API error");
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("Telegram webhook setup failed", error);
+    return false;
+  }
 }
 async function handleInlineQuery(env: Env, query: any): Promise<void> {
   const queryId = String(query?.id || "");
@@ -2930,6 +2938,70 @@ async function morningCityPlaces(city: string, day: string): Promise<string[]> {
   }
 }
 
+async function telegramWebhookWatchdog(env: Env): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const expectedUrl = env.WEBAPP_URL.replace(/\/$/, "") + "/tg";
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS worker_health_state (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
+  )`).run();
+
+  let status = "ok";
+  let detail = "";
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo");
+    const payload: any = await response.json().catch(() => null);
+    if (!response.ok || payload?.ok !== true || !payload?.result) {
+      throw new Error(payload?.description || "Telegram getWebhookInfo failed with HTTP " + response.status);
+    }
+    const info = payload.result;
+    if (String(info.url || "") !== expectedUrl) {
+      const restored = await tgEnableInlineUpdates(env);
+      if (!restored) throw new Error("Webhook URL was missing or incorrect and automatic restoration failed.");
+      const verifyResponse = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/getWebhookInfo");
+      const verify: any = await verifyResponse.json().catch(() => null);
+      if (!verifyResponse.ok || verify?.ok !== true || String(verify?.result?.url || "") !== expectedUrl) {
+        throw new Error("Webhook restoration could not be verified.");
+      }
+      console.warn("Telegram webhook was automatically restored.");
+    }
+    const recentError = Number(info.last_error_date || 0) > now - 900;
+    if (recentError) {
+      status = "degraded";
+      detail = "Telegram reported a recent webhook delivery error: " + String(info.last_error_message || "unknown error").slice(0, 300);
+    }
+    if (Number(info.pending_update_count || 0) > 100) {
+      status = "degraded";
+      detail = "Telegram has " + Number(info.pending_update_count) + " pending updates.";
+    }
+  } catch (error) {
+    status = "error";
+    detail = error instanceof Error ? error.message.slice(0, 400) : "Unknown webhook watchdog error";
+    console.error("Telegram webhook watchdog failed", error);
+  }
+
+  const previous: any = await env.DB.prepare("SELECT value FROM worker_health_state WHERE key='telegram_webhook_status'").first();
+  const previousStatus = String(previous?.value || "unknown");
+  await env.DB.prepare("INSERT INTO worker_health_state(key,value,updated_at) VALUES('telegram_webhook_status',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+    .bind(status, now).run();
+
+  if (status !== "ok") {
+    const alert: any = await env.DB.prepare("SELECT updated_at FROM worker_health_state WHERE key='telegram_webhook_alert'").first();
+    if (now - Number(alert?.updated_at || 0) >= 1800) {
+      const message = "⚠️ Katusha: проблема со связью Telegram.\n" + detail + "\nПроверка повторяется автоматически.";
+      for (const rawId of (env.ADMIN_TG_IDS || "").split(",")) {
+        const adminId = Number(rawId.trim());
+        if (Number.isSafeInteger(adminId) && adminId > 0) await tgSend(env, adminId, message);
+      }
+      await env.DB.prepare("INSERT INTO worker_health_state(key,value,updated_at) VALUES('telegram_webhook_alert','sent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(now).run();
+    }
+  } else if (previousStatus !== "ok" && previousStatus !== "unknown") {
+    for (const rawId of (env.ADMIN_TG_IDS || "").split(",")) {
+      const adminId = Number(rawId.trim());
+      if (Number.isSafeInteger(adminId) && adminId > 0) await tgSend(env, adminId, "✅ Katusha: связь с Telegram восстановлена. Webhook снова работает.");
+    }
+  }
+}
+
 async function morningGroupDigest(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_morning_digest_state (
     chat_id TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -3044,6 +3116,16 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {
+      if (url.pathname === "/healthz" && req.method === "GET") {
+        try {
+          await env.DB.prepare("SELECT 1 AS ok").first();
+          const ready = Boolean(env.BOT_TOKEN && env.WEBHOOK_SECRET && env.WEBAPP_URL);
+          return json({ status: ready ? "ok" : "degraded", service: "nashi-vyhodnye", database: "ok", telegram_configured: ready, timestamp: new Date().toISOString() }, ready ? 200 : 503);
+        } catch (error) {
+          console.error("Health check failed", error);
+          return json({ status: "error", service: "nashi-vyhodnye", database: "error", timestamp: new Date().toISOString() }, 503);
+        }
+      }
       if (url.pathname === "/avatar.webp" && req.method === "GET") return new Response(AVATAR_BYTES, { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400" } });
       if (url.pathname === "/tg" && req.method === "POST") return await webhook(req, env);
       if (url.pathname.startsWith("/memory-media/") && req.method === "GET") return await serveMemoryMedia(env, url.pathname.slice("/memory-media/".length));
@@ -3070,6 +3152,10 @@ export default {
       try { await importantDateReminders(env); } catch (error) { console.error("Important date reminders failed",error); }
       const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Baku",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
       const hour = parts.find(x=>x.type==="hour")?.value, minute = parts.find(x=>x.type==="minute")?.value;
+      // Verify Telegram's webhook every five minutes and restore it if it disappears.
+      if (Number(minute) % 5 === 0) {
+        try { await telegramWebhookWatchdog(env); } catch (error) { console.error("Telegram webhook watchdog failed", error); }
+      }
       // Retry the daily reminder window for ten minutes; delivery state prevents duplicate sends.
       if (hour === "08" && Number(minute) >= 0 && Number(minute) <= 10) {
         try { await morningGroupDigest(env); } catch (error) { console.error("Group morning digest failed",error); }
