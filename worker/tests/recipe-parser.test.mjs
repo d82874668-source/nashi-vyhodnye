@@ -20,12 +20,12 @@ test("does not match recipe as part of another word", () => {
 });
 
 test("extracts a dish title instead of section headings such as Состав", () => {
-  assert.equal(extractRecipeTitle("Название блюда: Паста с курицей и зеленью\\n\\nСостав:\\n- Филе\\n- Макароны"), "Паста с курицей и зеленью");
-  assert.equal(extractRecipeTitle("Состав:\\n- Филе\\n- Макароны\\n\\nПриготовление:"), "блюдо из перечисленных продуктов");
+  assert.equal(extractRecipeTitle("Название блюда: Паста с курицей и зеленью\n\nСостав:\n- Филе\n- Макароны"), "Паста с курицей и зеленью");
+  assert.equal(extractRecipeTitle("Состав:\n- Филе\n- Макароны\n\nПриготовление:"), "блюдо из перечисленных продуктов");
 });
 
 test("visual links search for the actual dish title", () => {
-  const links = recipeVisualLinks("Название блюда: Паста с курицей\\nСостав:\\n- Филе");
+  const links = recipeVisualLinks("Название блюда: Паста с курицей\nСостав:\n- Филе");
   assert.match(links, /q=.*Паста/);
   assert.match(links, /search_query=.*Паста/);
   assert.doesNotMatch(links, /Состав/);
