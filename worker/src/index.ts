@@ -127,10 +127,10 @@ const pairOf = (u: any): number => { if (!u.pair_id) throw new HttpErr(409, "С�
 const DEFAULT_ADMIN_CONFIG = {
   criteria: { radius: 25000, maxCategories: 8, maxPlaces: 5,
     categories: {
-      active: ["pc_club","ice_rink","karting","quad_bikes","bowling","billiards","arcade","laser_tag","trampoline_park","climbing","escape_room","paintball","horse_riding","ski_slope","ski_resort","bar","pub","nightclub","hookah_lounge"],
-      romantic: ["zoo","aquarium","horse_riding","restaurant","cafe","park","spa","spa_center","bathhouse","massage","wine_bar","museum","mini_golf"],
+      active: ["pc_club","ice_rink","karting","quad_bikes","bowling","billiards","arcade","laser_tag","trampoline_park","climbing","paintball","horse_riding","ski_slope","ski_resort","bar","pub","nightclub","hookah_lounge"],
+      romantic: ["zoo","aquarium","horse_riding","restaurant","cafe","park","spa","spa_center","bathhouse","massage","wine_bar","museum","mini_golf","bowling","billiards"],
       calm: ["cinema","billiards","spa","spa_center","sauna","bathhouse","massage","pottery","aquarium","zoo","museum","escape_room","pc_club","wine_bar"],
-      default: ["zoo","aquarium","pc_club","ice_rink","quad_bikes","horse_riding","trampoline_park","adventure_park","theme_park","ski_slope","ski_resort","karting","mini_golf","spa_center","bathhouse","bar","pub","nightclub","wine_bar","cafe"]
+      default: ["zoo","aquarium","pc_club","ice_rink","quad_bikes","horse_riding","trampoline_park","adventure_park","theme_park","ski_slope","ski_resort","karting","bowling","billiards","mini_golf","spa_center","bathhouse","bar","pub","nightclub","wine_bar","cafe"]
     } },
   ai: { enabled: true, provider: "auto", openrouterModel: "openai/gpt-4o-mini", groqModel: "llama-3.3-70b-versatile", googleModel: "gemini-2.5-flash", temperature: 0.2, systemPrompt: "" }
 };
@@ -527,7 +527,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       loadKatyushaCatalog().catch(error => { console.warn("Katyusha planner catalog unavailable", error); return []; })
     ]);
     const catalogCategoryMap: Record<string,string> = {
-      restaurant:"restaurant", cafe:"cafe", foodcourt:"restaurant",
+      restaurant:"restaurant", cafe:"cafe", foodcourt:"restaurant", bowling:"bowling", billiards:"billiards", karting:"karting",
       park:"park", garden:"park", nature:"park", embankment:"park", square:"park", zoo:"zoo",
       museum:"museum", spa:"spa", bath:"bathhouse", thermal:"spa",
       gaming:"pc_club", esports:"pc_club", vr:"arcade", entertainment:"arcade",
@@ -1423,12 +1423,12 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
       try {
         const catalog = await loadKatyushaCatalog();
         const allowed = preference === "romantic"
-          ? new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","hookah_lounge","nightclub","shopping_mall","aquapark"])
+          ? new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","hookah_lounge","nightclub","shopping_mall","aquapark","bowling","billiards"])
           : preference === "active"
-            ? new Set(["pc_club","karting","aquapark","adventure_park","nightclub","hookah_lounge","shopping_mall"])
+            ? new Set(["pc_club","karting","bowling","billiards","aquapark","adventure_park","nightclub","hookah_lounge","shopping_mall"])
             : preference === "calm"
-              ? new Set(["spa","park","museum","cafe","restaurant","attraction","viewpoint"])
-              : new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","pc_club","hookah_lounge","nightclub","shopping_mall","aquapark","adventure_park"]);
+              ? new Set(["spa","park","museum","cafe","restaurant","attraction","viewpoint","billiards"])
+              : new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","pc_club","hookah_lounge","nightclub","shopping_mall","aquapark","adventure_park","bowling","billiards","karting"]);
         katyushaPlaces = catalog.filter(p => cityMatchesCatalog(String(p.city || ""), String(pair.city || "")))
           .map(p => ({ ...p, name:p.title, lat:p.latitude, lon:p.longitude, category:katyushaAppCategory(p.category), image_url:p.image || null,
             hours:p.opening_hours || "нет данных", fee:null, website:p.website || null,
