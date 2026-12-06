@@ -77,29 +77,29 @@ async function loadCityEvents(city: string, fromDay: string, throughDay: string)
     { url: "https://tickets.invitation.az/en?view=calendar", name: "Invitation.az" }
   ];
   const parseDate = (value: string) => {
-    const m = value.match(/^(\\d{1,2})[.\\-/](\\d{1,2})[.\\-/](\\d{4})$/);
+    const m = value.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})$/);
     return m ? `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}` : null;
   };
-  const clean = (value: string) => value.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/\\s+/g," ").trim();
+  const clean = (value: string) => value.replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/\s+/g," ").trim();
   const results: any[] = [];
   for (const feed of feeds) {
     try {
       const response = await fetch(feed.url,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; KatushaWeekendBot/1.0)"},signal:AbortSignal.timeout(7000)});
       if (!response.ok) continue;
       const html = await response.text();
-      const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+      const anchors = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
       for (const match of anchors) {
         const title = clean(match[2]);
         if (title.length < 5 || title.length > 180 || /^(home|all events|buy ticket|register|concert|theatre|exhibition|festival|kids|sports|menu|search|az|en|ru)$/i.test(title)) continue;
         const tail = clean(html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000));
         const combined = title + " " + tail;
-        const dates = [...combined.matchAll(/\\b(\\d{1,2}[.\\-/]\\d{1,2}[.\\-/]\\d{4})\\b/g)].map(x=>parseDate(x[1])).filter(Boolean) as string[];
+        const dates = [...combined.matchAll(/\b(\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4})\b/g)].map(x=>parseDate(x[1])).filter(Boolean) as string[];
         if (!dates.length) continue;
         const start = dates[0], end = dates.length > 1 ? dates[1] : dates[0];
         if (end < fromDay || start > throughDay) continue;
         const href = match[1].startsWith("http") ? match[1] : new URL(match[1],feed.url).toString();
         const category = /concert|live|band|dj|music/i.test(combined) ? "Концерт" : /theatre|play| спектак/i.test(combined) ? "Театр" : /exhibition|gallery|музе/i.test(combined) ? "Выставка" : /festival/i.test(combined) ? "Фестиваль" : /masterclass|workshop/i.test(combined) ? "Мастер-класс" : /cinema|film|screening/i.test(combined) ? "Кино" : "Мероприятие";
-        const location = tail.match(/(?:\\d{1,2}[.\\-/]\\d{1,2}[.\\-/]\\d{4})\\s*([^.!?]{3,100})/);
+        const location = tail.match(/(?:\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4})\s*([^.!?]{3,100})/);
         results.push({title,category,date:start,end_date:end,venue:location ? location[1].trim() : null,url:href,source:feed.name});
       }
     } catch (error) { console.warn("City event feed unavailable",feed.name,error); }
