@@ -7,6 +7,7 @@ import { verifyTelegramInitData } from "./telegram-auth";
 import { parseTelegramUpdate } from "./telegram-webhook";
 import { coupleDayStatus, isContextualGroupFollowup, isProactiveGroupConversation, isDirectGroupQuestion } from "./couple-planning";
 import { processTelegramPhoto, sendTelegramPhoto } from "./photo-assistant";
+import { isRecipeIntent } from "./recipe-parser";
 export interface Env { DB: D1Database; ASSETS: Fetcher; BOT_TOKEN: string; WEBHOOK_SECRET: string; BOT_USERNAME: string; WEBAPP_URL: string;
   DEV_MODE?: string; OPENAI_API_KEY?: string; OPENAI_BASE_URL?: string; OPENAI_MODEL?: string; PHOTO_VISION_MODEL?: string; PHOTO_EDIT_MODEL?: string; OPENROUTER_API_KEY?: string; TMDB_API_KEY?: string; TMDB_READ_ACCESS_TOKEN?: string; GROQ_API_KEY?: string; GOOGLE_OAUTH_TOKEN?: string; ADMIN_TG_IDS?: string }
 class HttpErr extends Error { constructor(public status: number, m: string) { super(m); } }
@@ -1862,9 +1863,7 @@ async function handleGroupMenuCallback(env: Env, query: any): Promise<boolean> {
 
 
 
-function isRecipeIntent(text: string): boolean {
-  return /(?:\bрецепт(?:ы|а|ов)?\b|что\s+(?:можно\s+)?приготовить|чтобы\s+приготовить|чем\s+накормить)/iu.test(String(text||""));
-}
+
 function isRecipeIngredientsQuestion(text: string): boolean {
   const value=String(text||"").toLocaleLowerCase("ru");
   return /какие продукты|что из продуктов|перечислите продукты|напишите список продуктов|что у вас есть из продуктов/.test(value);
