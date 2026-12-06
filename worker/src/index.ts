@@ -537,6 +537,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     };
     const catalogPlaces: any[] = katyushaCatalog.flatMap(place => {
       if (!cityMatchesCatalog(String(place.city || ""), String(pair.city || ""))) return [];
+      if (place.is_approx || !["verified","partially_verified","user_provided","coordinates_provided"].includes(String(place.verification_status || ""))) return [];
       const category = catalogCategoryMap[String(place.category || "").toLowerCase()];
       if (!category || !CATS[category]) return [];
       const lat = Number(place.latitude), lon = Number(place.longitude);
@@ -1357,7 +1358,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
     return {role,content};
   });
   const todayUtc = Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7))-1,Number(today.slice(8,10)));
-  const calendar = await status(env,pairId,pair.start_date||"2026-11-28",Array.from({length:14},(_,i)=>Math.floor(todayUtc/86400000)+i));
+  const calendar = await status(env,pairId,pair.start_date||"2026-12-09",Array.from({length:14},(_,i)=>Math.floor(todayUtc/86400000)+i));
   const planRows = plans.results as any[];
   const calendarWithPlans = calendar.map((day:any)=>({
     ...day,
@@ -1433,7 +1434,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
             hours:p.opening_hours || "нет данных", fee:null, website:p.website || null,
             map:p.map_url || `https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}`,
             source:"каталог Катюши", verification_status:p.verification_status || "unverified", is_approx:!!p.is_approx }))
-          .filter(p => allowed.has(p.category));
+          .filter(p => allowed.has(p.category) && !p.is_approx && ["verified","partially_verified","user_provided","coordinates_provided"].includes(String(p.verification_status || "")));
       } catch (error) { console.warn("Katyusha catalog lookup failed", error); }
       const combined=[...katyushaPlaces,...curated.map(p=>({...p,fee:null,hours:"нет данных",map:p.website||`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}`,source:"каталог"})),...discovered.flat()];
       const unique=new Map<string,any>();
@@ -1451,7 +1452,8 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
       nearbyPlaces.push(...[...unique.values()].filter(place=>{
         const name=String(place.name).toLocaleLowerCase("ru");
         const alreadySuggested=recentlySuggestedText.includes(name);
-        return !alreadySuggested && !visited.some(v=>v.includes(name)||name.includes(v)) &&
+        const trustedCatalogEntry = place.source !== "каталог Катюши" || (!place.is_approx && ["verified","partially_verified","user_provided","coordinates_provided"].includes(String(place.verification_status || "")));
+        return trustedCatalogEntry && !alreadySuggested && !visited.some(v=>v.includes(name)||name.includes(v)) &&
           !poorlyRated.some(v=>v.includes(name)||name.includes(String(v).split(" ")[0]));
       }).sort((a,b)=>a.distance_m-b.distance_m).slice(0,12));
     } catch { /* place search is optional; the assistant still has calendar and weather context */ }
