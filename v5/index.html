@@ -125,6 +125,20 @@
   <p class="planner-disclaimer">Пока это подборка идей, а не бронирование реальных мест.</p>
 </section>
 
+
+<section class="section recipes-section" id="recipes-section">
+  <div class="section-head"><div><span class="eyebrow">ГОТОВИМ ИЗ ТОГО, ЧТО ЕСТЬ</span><h2>Рецепты</h2><p>Перечислите продукты — Катюша подберёт блюдо без дополнительных ингредиентов.</p></div><span class="section-number">06</span></div>
+  <div class="recipe-card">
+    <form id="recipeForm" class="recipe-form">
+      <label for="recipeIngredients">Какие продукты у вас есть?</label>
+      <textarea id="recipeIngredients" rows="3" maxlength="1200" required placeholder="Например: яйца, хлеб, молоко, сыр, колбаса…"></textarea>
+      <small>Учитываем только то, что вы перечислили. Не добавляем масло, соль, специи и другие продукты, если их нет в списке.</small>
+      <button class="primary-btn" type="submit">Подобрать рецепт <span>↗</span></button>
+    </form>
+    <div id="recipeResult" class="recipe-result" hidden aria-live="polite"></div>
+  </div>
+</section>
+
 <section class="section memory-section" id="memories-section">
   <div class="section-head"><div><span class="eyebrow">ВАША ИСТОРИЯ</span><h2>Наши воспоминания</h2><p>Сохраняйте фотографии, места и маленькие истории, к которым захочется вернуться.</p></div><span class="section-number">03</span></div>
   <div class="memory-intro" aria-label="О нашей общей истории">
