@@ -14,6 +14,7 @@ export function extractRecipeTitle(answer: string): string {
   }
   const ignored = /^(?:состав|ингредиенты|приготовление|инструкция|шаги|рецепт|наглядно)\s*:?$/iu;
   for (const line of lines) {
+    if (/^\s*[-•*]\s*/u.test(line)) continue;
     const clean = line.replace(/^[^\p{L}\p{N}]+/u, "").replace(/^\d+[.)]\s*/, "").trim();
     if (!clean || ignored.test(clean) || /^(?:состав|ингредиенты|приготовление|инструкция|шаги)\s*:/iu.test(clean)) continue;
     if (clean.length >= 4 && clean.length <= 100 && !/^[-•]/.test(clean)) return clean;
