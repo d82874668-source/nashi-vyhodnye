@@ -69,6 +69,49 @@ function optimizeDayRoute(day: any, origin: any) {
   return { ...day, items: ordered };
 }
 
+
+async function loadCityEvents(city: string, fromDay: string, throughDay: string): Promise<any[]> {
+  if (!/баку|baku/i.test(city)) return [];
+  const feeds = [
+    { url: "https://events.az/en/search?city_id=c1fe587ab87e414762ed30161cfc18a5", name: "Events.az" },
+    { url: "https://tickets.invitation.az/en?view=calendar", name: "Invitation.az" }
+  ];
+  const parseDate = (value: string) => {
+    const m = value.match(/^(\\d{1,2})[.\\-/](\\d{1,2})[.\\-/](\\d{4})$/);
+    return m ? `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}` : null;
+  };
+  const clean = (value: string) => value.replace(/<script[\\s\\S]*?<\\/script>/gi," ").replace(/<style[\\s\\S]*?<\\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/\\s+/g," ").trim();
+  const results: any[] = [];
+  for (const feed of feeds) {
+    try {
+      const response = await fetch(feed.url,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; KatushaWeekendBot/1.0)"},signal:AbortSignal.timeout(7000)});
+      if (!response.ok) continue;
+      const html = await response.text();
+      const anchors = [...html.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+      for (const match of anchors) {
+        const title = clean(match[2]);
+        if (title.length < 5 || title.length > 180 || /^(home|all events|buy ticket|register|concert|theatre|exhibition|festival|kids|sports|menu|search|az|en|ru)$/i.test(title)) continue;
+        const tail = clean(html.slice((match.index || 0) + match[0].length, (match.index || 0) + match[0].length + 1000));
+        const combined = title + " " + tail;
+        const dates = [...combined.matchAll(/\\b(\\d{1,2}[.\\-/]\\d{1,2}[.\\-/]\\d{4})\\b/g)].map(x=>parseDate(x[1])).filter(Boolean) as string[];
+        if (!dates.length) continue;
+        const start = dates[0], end = dates.length > 1 ? dates[1] : dates[0];
+        if (end < fromDay || start > throughDay) continue;
+        const href = match[1].startsWith("http") ? match[1] : new URL(match[1],feed.url).toString();
+        const category = /concert|live|band|dj|music/i.test(combined) ? "Концерт" : /theatre|play| спектак/i.test(combined) ? "Театр" : /exhibition|gallery|музе/i.test(combined) ? "Выставка" : /festival/i.test(combined) ? "Фестиваль" : /masterclass|workshop/i.test(combined) ? "Мастер-класс" : /cinema|film|screening/i.test(combined) ? "Кино" : "Мероприятие";
+        const location = tail.match(/(?:\\d{1,2}[.\\-/]\\d{1,2}[.\\-/]\\d{4})\\s*([^.!?]{3,100})/);
+        results.push({title,category,date:start,end_date:end,venue:location ? location[1].trim() : null,url:href,source:feed.name});
+      }
+    } catch (error) { console.warn("City event feed unavailable",feed.name,error); }
+  }
+  const unique = new Map<string,any>();
+  for (const event of results) {
+    const key = (event.title+"|"+event.date).toLocaleLowerCase("ru");
+    if (!unique.has(key)) unique.set(key,event);
+  }
+  return [...unique.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(0,30);
+}
+
 type KatyushaPlace = { id:number; title:string; description?:string|null; category:string; latitude:number; longitude:number; image?:string|null; region?:string|null; city?:string|null; address?:string|null; opening_hours?:string|null; website?:string|null; map_url?:string|null; status?:string; verification_status?:string; is_approx?:boolean };
 let katyushaCatalogCache: { expiresAt:number; places:KatyushaPlace[] } | null = null;
 async function loadKatyushaCatalog(): Promise<KatyushaPlace[]> {
@@ -85,7 +128,7 @@ function katyushaAppCategory(category: string): string {
   const c = String(category || "").toLowerCase();
   if (["spa","bath","thermal"].includes(c)) return "spa";
   if (["restaurant","cafe","foodcourt"].includes(c)) return c === "foodcourt" ? "restaurant" : c;
-  if (["park","garden","nature","embankment","square","zoo","viewpoint"].includes(c)) return c === "garden" || c === "nature" || c === "embankment" || c === "square" ? "park" : c;
+  if (["park","garden","botanical_garden","nature","embankment","square","zoo","petting_zoo","animal_farm","farm","capybara_farm","llama_farm","alpaca_farm","viewpoint"].includes(c)) return ["garden","botanical_garden","nature","embankment","square"].includes(c) ? "park" : ["petting_zoo","animal_farm","farm","capybara_farm","llama_farm","alpaca_farm"].includes(c) ? "zoo" : c;
   if (["museum","attraction","monument","historic","city","cultural_space","theatre"].includes(c)) return c === "theatre" ? "theatre" : c === "museum" ? "museum" : "attraction";
   if (["gaming","esports","vr","entertainment"].includes(c)) return "pc_club";
   if (["hookah","lounge"].includes(c)) return "hookah_lounge";
@@ -528,7 +571,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     ]);
     const catalogCategoryMap: Record<string,string> = {
       restaurant:"restaurant", cafe:"cafe", foodcourt:"restaurant", bowling:"bowling", billiards:"billiards", karting:"karting", trampoline_park:"trampoline_park", paintball:"paintball",
-      park:"park", garden:"park", nature:"park", embankment:"park", square:"park", zoo:"zoo",
+      park:"park", garden:"park", botanical_garden:"park", nature:"park", embankment:"park", square:"park", zoo:"zoo", petting_zoo:"zoo", animal_farm:"zoo", farm:"zoo", capybara_farm:"zoo", llama_farm:"zoo", alpaca_farm:"zoo", equestrian:"attraction", horse_riding:"attraction",
       museum:"museum", spa:"spa", bath:"bathhouse", thermal:"spa",
       gaming:"pc_club", esports:"pc_club", vr:"arcade", entertainment:"arcade",
       hookah:"hookah_lounge", lounge:"hookah_lounge", nightclub:"nightclub",
@@ -1423,12 +1466,12 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
       try {
         const catalog = await loadKatyushaCatalog();
         const allowed = preference === "romantic"
-          ? new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","hookah_lounge","nightclub","shopping_mall","aquapark","bowling","billiards"])
+          ? new Set(["restaurant","cafe","park","zoo","spa","museum","attraction","viewpoint","theatre","hookah_lounge","nightclub","shopping_mall","aquapark","bowling","billiards"])
           : preference === "active"
             ? new Set(["pc_club","karting","bowling","billiards","trampoline_park","paintball","aquapark","adventure_park","nightclub","hookah_lounge","shopping_mall"])
             : preference === "calm"
-              ? new Set(["spa","park","museum","cafe","restaurant","attraction","viewpoint","billiards"])
-              : new Set(["restaurant","cafe","park","spa","museum","attraction","viewpoint","theatre","pc_club","hookah_lounge","nightclub","shopping_mall","aquapark","adventure_park","bowling","billiards","karting","trampoline_park"]);
+              ? new Set(["spa","park","zoo","museum","cafe","restaurant","attraction","viewpoint","billiards"])
+              : new Set(["restaurant","cafe","park","zoo","spa","museum","attraction","viewpoint","theatre","pc_club","hookah_lounge","nightclub","shopping_mall","aquapark","adventure_park","bowling","billiards","karting","trampoline_park"]);
         katyushaPlaces = catalog.filter(p => cityMatchesCatalog(String(p.city || ""), String(pair.city || "")))
           .map(p => ({ ...p, name:p.title, lat:p.latitude, lon:p.longitude, category:katyushaAppCategory(p.category), image_url:p.image || null,
             hours:p.opening_hours || "нет данных", fee:null, website:p.website || null,
@@ -1511,7 +1554,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
     "Учитывай place_reviews как общую историю оценок конкретных мест по шкале 1–10. Не рекомендуй места с оценкой 1–6, если пара явно не попросила их рассмотреть; при оценках 7–8 предлагай с оговоркой и учитывай комментарий; места с оценкой 9–10 можно выделять как понравившиеся. Не приписывай отзыв одному партнёру — это общая оценка пары.",
     "Пара может сообщать предпочтения фразами «мы любим…», «нам не нравится…», «мы уже были в…», «наш бюджет до…» или «запомни, что…». Подтверди сохранение таких сведений кратко и учитывай их в будущих рекомендациях.",
     "Ты можешь советовать и помогать планировать. Любые слова «выходные», «ближайшие выходные», «суббота-воскресенье» НЕ означают автоматически календарную субботу и воскресенье. Сначала сверяйся с free_days_for_outings и calendar_next_14_days: это реальные свободные даты пары по циклу 2/2, а work_days — рабочие даты. Называй конкретные даты и дни недели только после проверки календаря. Предлагай план только на даты со статусом rest и без уже добавленных планов; не предлагай длительные дневные поездки на work_days. Если свободных дат нет, прямо скажи об этом и предложи уточнить период. Учитывай days_with_existing_plans и не дублируй занятые даты.",
-    "Подбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь, холод или сильный ветер — помещения, при подходящей погоде — прогулки и открытые места. Проверяй прогноз отдельно для каждой предлагаемой свободной даты; если прогноза на дату нет, так и скажи и не приписывай ей погоду соседнего дня. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Для конкретных рекомендаций используй nearby_real_places: называй только места из этого списка, указывай их точное название, адрес (если он есть), расстояние и ссылку map; не подменяй конкретные заведения общими категориями вроде «грузинские рестораны». Если в списке нет подходящих проверенных мест, честно предложи типы занятий без выдуманных названий и скажи, что конкретное место пока не проверено. Для просьб «ещё», «предложи ещё», «другие варианты» используй новый набор nearby_real_places и не повторяй места из последних ответов ассистента. Разнообразь форматы: активный отдых, кино, боулинг, бильярд, настольные игры, SPA, кафе и прогулки — только если это подтверждается контекстом или реальными местами.",
+    "Используй upcoming_city_events как актуальную городскую афишу: предлагай концерты, фестивали, выставки, спектакли и мастер-классы только если дата события совпадает со свободным днём из free_days_for_outings и событие ещё не прошло. Указывай название, дату, площадку и ссылку только из записи афиши; если дата охватывает период, проверь, что свободный день попадает в этот период. Не называй событие подтверждённым, если источник не вернул ссылку или дату. Не выдумывай концерты и не предлагай события на рабочие дни. Если афиша недоступна или не содержит подходящих событий, прямо скажи, что сейчас нет найденных мероприятий на ваши свободные даты.\nПодбирай идеи с учётом погоды weather_forecast на конкретную дату: в дождь, холод или сильный ветер — помещения, при подходящей погоде — прогулки и открытые места. Проверяй прогноз отдельно для каждой предлагаемой свободной даты; если прогноза на дату нет, так и скажи и не приписывай ей погоду соседнего дня. Не переноси прогноз на другие даты и не выдумывай заведения, адреса, цены или часы работы. Для конкретных рекомендаций используй nearby_real_places: называй только места из этого списка, указывай их точное название, адрес (если он есть), расстояние и ссылку map; не подменяй конкретные заведения общими категориями вроде «грузинские рестораны». Если в списке нет подходящих проверенных мест, честно предложи типы занятий без выдуманных названий и скажи, что конкретное место пока не проверено. Для просьб «ещё», «предложи ещё», «другие варианты» используй новый набор nearby_real_places и не повторяй места из последних ответов ассистента. Разнообразь форматы: активный отдых, кино, боулинг, бильярд, настольные игры, SPA, кафе и прогулки — только если это подтверждается контекстом или реальными местами.",
     "Когда предлагаешь прогулку, поездку или другой выход из дома, обязательно добавляй короткий практичный совет по одежде для каждого подходящего дня: ориентируйся на min/max температуру, feels_like и температуру по часам в weather_by_time_for_outings, вероятность и объём осадков, ветер и UV. Для планов на сегодня учитывай также weather_current: не советуй лёгкую одежду только по дневному максимуму, если сейчас холоднее или сильный ветер; учитывай порывы ветра отдельно от среднего ветра. Почасовой прогноз уже приведён к часовому поясу координат пары (weather_timezone), поэтому не пересчитывай время самостоятельно. Если пользователь называет время выхода, выбирай ближайший почасовой слот к этому времени; если слот отличается более чем на 2 часа, скажи, что точного почасового значения нет, и ориентируйся на соседние данные. Не делай вывод «дождя не будет» только по нулевой вероятности в одном слоте — смотри соседние часы и суточную сумму осадков. Учитывай предполагаемое время выхода; если время не названо, дай совет для дневной прогулки и предупреди о вечернем похолодании при заметной разнице температур. При холоде советуй многослойность, тёплую верхнюю одежду и закрытую обувь; при прохладе/ветре — ветровку или куртку и дополнительный слой; при дожде — дождевик/зонт и непромокаемую обувь; при жаре/сильном солнце — лёгкую дышащую одежду, головной убор, воду и SPF при высоком UV. Не назначай точную одежду по одной только максимальной температуре, не делай гендерных предположений и не превращай совет в длинный список. Указывай, что это ориентир по прогнозу, а не гарантия. Если hourly данных нет, используй только дневные показатели и честно обозначь ограничение.",
     "Если пользователь прямо спрашивает «что надеть», «как одеться», «нужна ли куртка/зонт» или задаёт вопрос о погоде, отвечай с конкретной рекомендацией по одежде и обуви на выбранный город, дату и время. Если дата/время не указаны, используй ближайший доступный прогноз и уточни, что совет может измениться к вечеру. Не советуй одежду по погоде другого города или по приблизительной геолокации; используй координаты города общего пространства.",
     "Когда пользователь просит персональную подборку или спрашивает, что ему подойдёт, сначала ранжируй реальные nearby_real_places по явным предпочтениям, оценкам, недавним посещениям, бюджету, погоде и доступным датам. Выбирай 2–4 действительно разных варианта, а не длинный список. Для каждого коротко укажи: почему подходит именно по сохранённому опыту, что может не подойти и какие факты (цена, расстояние, часы) ещё не подтверждены. Не раскрывай лишние личные детали и не цитируй приватную переписку. Если накопленных данных мало, прямо скажи, что пока знаешь недостаточно, и предложи один простой способ уточнить вкус пары. Не выдавай догадку за сохранённое предпочтение.",
