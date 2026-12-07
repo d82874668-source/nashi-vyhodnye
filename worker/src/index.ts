@@ -719,6 +719,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
         const addVenue = (venue: any, time: string, reason: string) => ({
           time, place: venue.name, category: venue.category, reason: reason.slice(0, 180),
           address: venue.address, map: venue.map, lat: venue.lat, lon: venue.lon,
+          distanceKm: haversineKm({ lat: c.lat, lon: c.lon }, venue), fee: venue.fee || null, website: venue.website || null,
           hours: venue.hours, image_url: venue.image_url || null, source: venue.source || "OpenStreetMap",
           verification_status: venue.verification_status || null, is_approx: !!venue.is_approx
         });
@@ -794,7 +795,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
           day.date + "\n" + day.items.map((item: any, i: number) => (i + 1) + ". " + item.time + ": " + item.place + " — " + item.reason).join("\n")
         )].join("\n\n");
         await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: found.length, source: provider.name });
-        return json({ source: provider.name, weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8), plan: cleanDays, text });
+        return json({ source: provider.name, weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: found.slice(0, 8).map(venue => ({ ...venue, distanceKm: haversineKm({ lat: c.lat, lon: c.lon }, venue), source: venue.source || "OpenStreetMap" })), plan: cleanDays, text });
       } catch (e) {
         await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai_provider", city: pair.city, count: found.length, source: provider.name, ok: false, error: e instanceof Error ? e.message : "AI provider failed" });
         console.warn("AI provider failed:", provider.name, e);
