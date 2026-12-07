@@ -294,6 +294,65 @@ async function places(cat: string, lat: number, lon: number, radius = 15000, lim
     return [{ name: t.name, address: [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") || "Нет данных", lat: la, lon: lo, category: cat, hours: t.opening_hours || "Нет данных", fee: t.fee === "no" ? "бесплатно" : t.fee === "yes" ? "платно, цена не указана" : t.charge || null, website: t.website || t["contact:website"] || null, map: `https://www.openstreetmap.org/${e.type}/${e.id}` }];
   });
 }
+
+// Refresh catalogue entries against live OpenStreetMap data before recommending them.
+// A failed or ambiguous lookup never overwrites the catalogue's existing information.
+const livePlaceCache = new Map<string, { expiresAt: number; data: any | null }>();
+const normalizeLiveName = (value: unknown) => String(value || "")
+  .toLocaleLowerCase("ru").replace(/ё/g, "е")
+  .replace(/[«»"'.,!?()]/g, "").replace(/\\s+/g, " ").trim();
+async function verifyPlaceLive(place: any): Promise<any> {
+  if (!validCoordinates({ lat: place?.lat, lon: place?.lon }) || !place?.name) return place;
+  const key = normalizeLiveName(place.name);
+  const cached = livePlaceCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data ? { ...place, ...cached.data } : { ...place, live_check: "not_found" };
+  }
+  const query = `[out:json][timeout:8];nwr(around:250,${Number(place.lat)},${Number(place.lon)})["name"];out center 30;`;
+  const endpoints = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://ovp.dresel.systems/api-as/interpreter"
+  ];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "Accept": "application/json", "User-Agent": "NashiVyhodnye/1.0" },
+        body: new URLSearchParams({ data: query }),
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!response.ok) continue;
+      const payload: any = await response.json();
+      const candidates = (Array.isArray(payload.elements) ? payload.elements : [])
+        .map((element: any) => ({ element, tags: element.tags || {} }))
+        .filter((entry: any) => {
+          const liveName = normalizeLiveName(entry.tags.name);
+          return liveName && (liveName === key || liveName.includes(key) || key.includes(liveName));
+        });
+      if (candidates.length !== 1) continue;
+      const { element, tags } = candidates[0];
+      const liveAddress = [tags["addr:street"], tags["addr:housenumber"], tags["addr:city"]].filter(Boolean).join(", ");
+      const refreshed: any = {
+        live_check: "matched",
+        live_checked_at: new Date().toISOString(),
+        live_source: "OpenStreetMap",
+        live_map: `https://www.openstreetmap.org/${element.type}/${element.id}`
+      };
+      if (tags.opening_hours) refreshed.hours = tags.opening_hours;
+      if (liveAddress) refreshed.address = liveAddress;
+      const website = tags.website || tags["contact:website"];
+      if (website && /^https?:\\/\\//i.test(website)) refreshed.website = website;
+      if (tags.fee === "no") refreshed.fee = "Бесплатно";
+      else if (tags.fee === "yes") refreshed.fee = tags.charge || "Платно, цена не указана";
+      else if (tags.charge) refreshed.fee = tags.charge;
+      livePlaceCache.set(key, { expiresAt: Date.now() + 15 * 60 * 1000, data: refreshed });
+      return { ...place, ...refreshed };
+    } catch { /* try the second public Overpass mirror */ }
+  }
+  livePlaceCache.set(key, { expiresAt: Date.now() + 5 * 60 * 1000, data: null });
+  return { ...place, live_check: "not_found" };
+}
+
 const mood = (t: number, rain: number, wind: number): [string, string[]] =>
   wind >= 40 ? ["ветер", ["bowling","cinema","karaoke","spa","spa_center","sauna","bathhouse","massage","bar","pub","nightclub","pc_club","arcade","indoor_playground"]]
   : rain >= 50 ? ["дождь", ["cinema","billiards","bowling","karaoke","pc_club","aquarium","trampoline_park","spa_center","bathhouse","sauna","massage","bar","pub","nightclub"]]
@@ -672,13 +731,20 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       for (const queue of queues) if (queue.length) balanced.push(queue.shift());
     }
     found = balanced.slice(0, 24);
+    // Recheck a small shortlist from the static catalogue live; OSM-sourced discoveries are already live.
+    const liveCandidates = found.map((place: any, index: number) => ({ place, index }))
+      .filter((entry: any) => entry.place.source === "Каталог Катюши").slice(0, 8);
+    const refreshedCandidates = await Promise.all(liveCandidates.map(async (entry: any) => ({
+      index: entry.index, place: await verifyPlaceLive(entry.place)
+    })));
+    for (const refreshed of refreshedCandidates) found[refreshed.index] = refreshed.place;
     const dateLabel = scheduledRestDays.length ? scheduledRestDays.join(" и ") : "даты выходных не определены";
     if (!found.length) {
       await logAdminSearch(db, { pairId: u.pair_id, tgId: u.tg_id, kind: "ai", city: pair.city, count: 0, source: "rules", ok: false, error: "Не найдено проверенных мест" });
       return json({ source: "rules", weather: mo, dates: scheduledRestDays, forecastAvailable: restForecast.length > 0, places: [], text: "Погода в " + (pair.city || "вашем городе") + ": " + mo + ". На ближайшие выходные по вашему графику: " + dateLabel + ". Пока не удалось получить проверенные места рядом. Не буду предлагать случайные заведения из других городов — попробуйте обновить подборку позже." });
     }
     const dateWeekday = (day: string) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Baku", weekday: "long" }).format(new Date(day + "T12:00:00+04:00"));
-    const ctx = { город: pair.city || "не указан", профиль_пары: coupleProfile, история_решений_пары: decisionRows.results, даты_выходных: scheduledRestDays.map((day: string) => ({ date: day, weekday: dateWeekday(day) })), дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, безопасные_слоты_для_улицы: Object.fromEntries([...weatherEligibleDayParts.entries()].map(([day, parts]) => [day, [...parts]])), прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: coupleProfile.low_rated_places, отклонённые_варианты: coupleProfile.rejected_options, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы: true, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa: "SPA", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня", water_park: "аквапарк", arcade: "игровой зал" } as Record<string,string>)[x.category] || x.category, hours: x.hours, image_url: x.image_url || null, map: x.map || null, source: x.source || "OpenStreetMap", verification_status: x.verification_status || null, is_approx: !!x.is_approx })) };
+    const ctx = { город: pair.city || "не указан", профиль_пары: coupleProfile, история_решений_пары: decisionRows.results, даты_выходных: scheduledRestDays.map((day: string) => ({ date: day, weekday: dateWeekday(day) })), дни_для_улицы_по_почасовому_прогнозу: weatherEligibleDays, безопасные_слоты_для_улицы: Object.fromEntries([...weatherEligibleDayParts.entries()].map(([day, parts]) => [day, [...parts]])), прогноз_погоды_на_эти_даты_доступен: restForecast.length > 0, режим: body.mode, настроение: pref || "любое", бюджет: str(body.budget, 100) || (couplePreferences.find(x=>x.kind==="budget")?.value || "Нет данных"), посещено: visited, предпочтения_пары: couplePreferences, оценки_мест: coupleReviews, места_которые_не_нравятся_или_не_предлагать: disliked, места_с_низкой_оценкой: coupleProfile.low_rated_places, отклонённые_варианты: coupleProfile.rejected_options, погода: { сейчас: weatherDescription(w.current.weather_code), температура: w.current.temperature_2m, ощущается_как: w.current.apparent_temperature, влажность: w.current.relative_humidity_2m, ветер: w.current.wind_speed_10m, прогноз_на_выходные: restForecast }, правила_погоды: { почасовой_прогноз_обязателен: true, улица_разрешена_только_в_дни_из_списка_дни_для_улицы: true, если_день_не_в_списке_только_помещения: true }, реальные_места: found.map(x => ({ name: x.name, address: x.address, category: ({ pc_club: "компьютерный клуб", ice_rink: "каток", quad_bikes: "квадроциклы", zoo: "зоопарк", aquarium: "океанариум", ski_slope: "горнолыжная трасса", ski_resort: "горнолыжный курорт", horse_riding: "конные прогулки", climbing: "скалодром", ropes_course: "верёвочный парк", trampoline_park: "батутный центр", laser_tag: "лазертаг", adventure_park: "парк приключений", theme_park: "парк аттракционов", museum: "музей", indoor_playground: "крытый игровой центр", spa: "SPA", sauna: "сауна", bathhouse: "баня и хамам", massage: "массажный салон", bar: "бар", pub: "паб", nightclub: "ночной клуб", wine_bar: "винный бар", hookah_lounge: "кальянная", brewery: "пивоварня", water_park: "аквапарк", arcade: "игровой зал" } as Record<string,string>)[x.category] || x.category, hours: x.hours, fee: x.fee || null, website: x.website || null, live_check: x.live_check || null, live_checked_at: x.live_checked_at || null, image_url: x.image_url || null, map: x.map || null, source: x.source || "OpenStreetMap", verification_status: x.verification_status || null, is_approx: !!x.is_approx })) };
     const system = (cfg.ai.systemPrompt ? cfg.ai.systemPrompt + "\n\n" : "") + "Ты планировщик выходных для пары. Отвечай по-русски. Никогда не предлагай квесты, комнаты страха и VR-комнаты. Используй только реальные_места из контекста и возвращай СТРОГО JSON без Markdown в формате {\"summary\":\"короткая сводка погоды и логики\",\"days\":[{\"date\":\"YYYY-MM-DD\",\"items\":[{\"time\":\"Утро/День/Вечер\",\"place\":\"точное name из списка\",\"category\":\"точная category\",\"reason\":\"краткая причина без выдуманных услуг\"}]}]}. Не добавляй другие поля и никакого текста вне JSON. Даты бери только из даты выходных. В каждом дне максимум 3 пункта; категории в пределах одного дня не повторяются, а также не повторяй один и тот же формат в соседние дни, если есть альтернатива. Кафе и рестораны — максимум одно заведение каждого формата на весь план. Используй только точные названия и категории из реальные_места. Для каждой даты составь насыщенный, но реалистичный план: по возможности 2–3 разных занятия — утро, день и вечер; не ограничивайся одним пунктом, если в списке есть другие подходящие места. Не пропускай даты. В контексте у каждой даты указан точный день недели — не подменяй пятницу субботой или субботу воскресеньем. Не придумывай часы, адреса, цены, рейтинги, услуги и факты о местах. Если часы работы неизвестны, не утверждай, что место открыто. Разнообразие обязательно: не повторяй одну и ту же категорию мест в разные даты; не перегружай план похожими форматами (например, несколько SPA/хамамов или несколько парков). На весь план допускается не более двух занятий из одной широкой группы впечатлений. Погода обязательна: уличные и частично уличные категории (зоопарк, картинг, квадроциклы, конные прогулки, парки, мини-гольф, верёвочные и приключенческие парки) разрешены только в конкретные слоты из безопасные_слоты_для_улицы для соответствующей даты. В остальные слоты и даты выбирай только помещения. Если нет подходящих мест, оставь меньше пунктов, не заполняй план выдумками. Учитывай профиль_пары и историю_решений_пары: помни причины прошлых выборов и отказов, не предлагай снова отвергнутый вариант по той же причине, если обстоятельства не изменились; не повторяй недавно выбранные места без явной просьбы. Учитывай предпочтения, оценки, бюджет и посещённые места. Места с оценкой 1–6 исключены заранее как по отзывам, так и по сохранённым воспоминаниям о посещениях; не возвращай их в план. Отклонённые ранее конкретные заведения также исключены при точном совпадении названия; не трактуй отказ от общего формата как отказ от каждого заведения этого типа. Сначала соблюдай жёсткие ограничения: даты по графику, погодная безопасность, явные запреты и низкие оценки; затем подбирай компромисс по конфликтующим вкусам; после этого ранжируй по интересам, бюджету и разнообразию. Если preference_conflicts содержит разногласие, не отбрасывай интерес одного партнёра и не навязывай другому неприятную активность: предложи нейтральный компромисс или разные по характеру пункты в рамках дня. Явное «не предлагать» важнее обычного предпочтения. Не считай неизвестную цену подходящей бюджету: отмечай, что цену нужно уточнить, и не называй её дешёвой. Используй оценки 9–10 как сильный положительный сигнал, 7–8 как нейтральный/умеренно положительный, 1–6 исключай, если пара явно не попросила пересмотреть. Если у места есть image_url, оно будет показано в карточке. Предпочитай места со статусом verification_status verified; если используешь место с другим статусом или is_approx=true, не называй его проверенным и не утверждай, что координаты точные. Не ставь бары и клубы утром или днём.";
     const prompt = JSON.stringify(ctx);
     const providers: Array<{ name: string; run: (timeoutMs: number) => Promise<string> }> = [];
