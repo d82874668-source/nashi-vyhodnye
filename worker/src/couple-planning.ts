@@ -41,3 +41,18 @@ export function isDirectGroupQuestion(text: string): boolean {
   return /[?؟]/u.test(value)
     || /(?:^|[^\p{L}\p{N}_])(?:куда\s+(?:нам\s+)?(?:сходить|поехать)|где\s+(?:нам\s+)?(?:есть|поесть|отдохнуть|погулять)|что\s+(?:нам\s+)?(?:делать|посмотреть|выбрать)|как\s+(?:нам\s+)?(?:добраться|организовать|запланировать)|подскажи(?:те)?|посоветуй(?:те)?|помоги(?:те)?|мы\s+хотим\s+(?:в|на|куда)|хотим\s+(?:в|на)\s+(?:боулинг|кино|ресторан|кафе|спа|парк))(?=$|[^\p{L}\p{N}_])/iu.test(value);
 }
+
+
+const excludedActivityCategories = new Set([
+  "escape_room", "escape_game", "quest", "horror_room", "horror_attraction",
+  "horror_escape_room", "haunted_house", "vr", "vr_room", "virtual_reality",
+  "virtual_reality_room"
+]);
+
+export function isExcludedActivity(place: { name?: unknown; category?: unknown }): boolean {
+  const category = String(place?.category || "").toLocaleLowerCase("ru")
+    .replace(/ё/g, "е").trim().replace(/[\s-]+/g, "_");
+  if (excludedActivityCategories.has(category)) return true;
+  const label = String(place?.name || "").toLocaleLowerCase("ru").replace(/ё/g, "е");
+  return /квест|escape[\s_-]?(?:room|game)|horror[\s_-]?(?:room|escape)|haunted[\s_-]?house|комнат[аы]?\s+(?:страха|ужасов)|хоррор|виртуальн\w*\s+реальност|virtual[\s_-]?reality|(?:^|[^a-z0-9])vr(?:$|[^a-z0-9])/iu.test(label);
+}
