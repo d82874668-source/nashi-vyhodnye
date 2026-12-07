@@ -54,5 +54,5 @@ export function isExcludedActivity(place: { name?: unknown; category?: unknown }
     .replace(/ё/g, "е").trim().replace(/[\s-]+/g, "_");
   if (excludedActivityCategories.has(category)) return true;
   const label = String(place?.name || "").toLocaleLowerCase("ru").replace(/ё/g, "е");
-  return /квест|escape[\s_-]?(?:room|game)|horror[\s_-]?(?:room|escape)|haunted[\s_-]?house|комнат[аы]?\s+(?:страха|ужасов)|хоррор|виртуальн\w*\s+реальност|virtual[\s_-]?reality|(?:^|[^a-z0-9])vr(?:$|[^a-z0-9])/iu.test(label);
+  return /квест|escape[\s_-]?(?:room|game)|horror[\s_-]?(?:room|escape)|haunted[\s_-]?house|комнат[аы]?\s+(?:страха|ужасов)|хоррор|виртуальн[а-яё]*\s+реальност[а-яё]*|virtual[\s_-]?reality|(?:^|[^a-z0-9])vr(?:$|[^a-z0-9])/iu.test(label);
 }
