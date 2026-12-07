@@ -341,7 +341,7 @@ async function verifyPlaceLive(place: any): Promise<any> {
       if (tags.opening_hours) refreshed.hours = tags.opening_hours;
       if (liveAddress) refreshed.address = liveAddress;
       const website = tags.website || tags["contact:website"];
-      if (website && /^https?:\\/\\//i.test(website)) refreshed.website = website;
+      if (website && /^https?:\/\//i.test(website)) refreshed.website = website;
       if (tags.fee === "no") refreshed.fee = "Бесплатно";
       else if (tags.fee === "yes") refreshed.fee = tags.charge || "Платно, цена не указана";
       else if (tags.charge) refreshed.fee = tags.charge;
