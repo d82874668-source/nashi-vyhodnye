@@ -100,7 +100,7 @@ test("ordinary statements are not treated as direct questions", () => {
 test("planner excludes quests, horror rooms and VR experiences by category or venue name", async () => {
   const { isExcludedActivity } = await import("../src/couple-planning.ts");
   for (const place of [
-    { name: "Quest Room", category: "escape_room" },
+    { name: "Quest Room", category: "other" },
     { name: "Комната страха", category: "entertainment" },
     { name: "VR Arena", category: "arcade" },
     { name: "Virtual Reality Club", category: "entertainment" },
