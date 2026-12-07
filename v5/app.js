@@ -19,12 +19,10 @@ function openMapChooser(p){
  const q=[p.name,p.address].filter(Boolean).join(', ');
  const lat=Number(p.lat),lon=Number(p.lon),hasCoords=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
  const encoded=encodeURIComponent(q||'место');
- const yandex=hasCoords?'https://yandex.ru/maps/?ll='+encodeURIComponent(lon+','+lat)+'&z=16&pt='+encodeURIComponent(lon+','+lat):'https://yandex.ru/maps/?text='+encoded;
- const twoGis='https://2gis.ru/search/'+encoded;
+  const yandex='https://yandex.az/maps/?text='+encoded;
+  const twoGis='https://2gis.az/baku/search/'+encoded;
  const google='https://www.google.com/maps/search/?api=1&query='+(hasCoords?encodeURIComponent(lat+','+lon):encoded);
- const apple='https://maps.apple.com/?q='+encoded+(hasCoords?'&ll='+encodeURIComponent(lat+','+lon):'');
- const osm=hasCoords?'https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lon+'#map=16/'+lat+'/'+lon:'https://www.openstreetmap.org/search?query='+encoded;
- overlay('<div class="map-chooser"><div class="eyebrow">ВЫБЕРИТЕ ПРИЛОЖЕНИЕ</div><h2>Открыть на карте</h2><p>'+esc(p.name||'Выбранное место')+'</p><small>'+esc(p.address||'Адрес не указан')+'</small><div class="map-chooser-list"><a href="'+yandex+'" target="_blank" rel="noopener">Яндекс Карты <span>↗</span></a><a href="'+twoGis+'" target="_blank" rel="noopener">2ГИС <span>↗</span></a><a href="'+google+'" target="_blank" rel="noopener">Google Maps <span>↗</span></a><a href="'+apple+'" target="_blank" rel="noopener">Apple Maps <span>↗</span></a><a href="'+osm+'" target="_blank" rel="noopener">OpenStreetMap <span>↗</span></a></div><button type="button" class="quiet-btn" id="copyPlaceAddress">Скопировать адрес</button><button type="button" class="quiet-btn" id="closeMapChooser">Закрыть</button></div>');
+  overlay('<div class="map-chooser"><div class="eyebrow">ВЫБЕРИТЕ ПРИЛОЖЕНИЕ</div><h2>Открыть на карте</h2><p>'+esc(p.name||'Выбранное место')+'</p><small>'+esc(p.address||'Адрес не указан')+'</small><div class="map-chooser-list"><a href="'+google+'" target="_blank" rel="noopener">Google Maps <span>↗</span></a><a href="'+twoGis+'" target="_blank" rel="noopener">2ГИС <span>↗</span></a><a href="'+yandex+'" target="_blank" rel="noopener">Яндекс Карты <span>↗</span></a></div><button type="button" class="quiet-btn" id="copyPlaceAddress">Скопировать адрес</button><button type="button" class="quiet-btn" id="closeMapChooser">Закрыть</button></div>');
  $('#closeMapChooser').onclick=closeModal;
  $('#copyPlaceAddress').onclick=async()=>{const value=p.address||q||p.name||'';try{await navigator.clipboard.writeText(value);toast('Адрес скопирован')}catch(e){const t=document.createElement('textarea');t.value=value;document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();toast(ok?'Адрес скопирован':'Не удалось скопировать адрес')}};
 }
