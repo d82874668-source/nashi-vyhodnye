@@ -34,7 +34,7 @@ test("clear more-options replies continue even if previous answer has no outing 
     { role: "user", content: "Подбери идеи на выходной" },
     { role: "assistant", content: "Можно выбрать один из этих вариантов: A, B или C." }
   ];
-  for (const reply of ["ещё варианты", "ЕЩЁ ВАРИАНТЫ", "предложи ещё", "давай другие", "а что ещё?", "покажи ещё", "есть ещё идеи"]) {
+  for (const reply of ["ещё варианты", "ЕЩЁ ВАРИАНТЫ", "предложи ещё", "давай другие", "давай ещё варианты", "предложи ещё варианты", "а что ещё?", "покажи ещё", "есть ещё идеи"]) {
     assert.equal(isContextualGroupFollowup(reply, history), true, reply);
   }
 });
