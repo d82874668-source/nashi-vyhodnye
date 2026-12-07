@@ -2878,16 +2878,6 @@ function morningBestWeatherWindow(hourly: any, day: string): string {
   return "🕒 Лучшее окно для выхода: примерно " + String(hour).padStart(2,"0") + ":00–" + String(end).padStart(2,"0") + ":00 (осадки около " + Math.round(best.rain) + "%).";
 }
 
-function morningCoupleIdea(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number }): string {
-  const wet = args.rainChance >= 40 || args.rainMm >= 0.5;
-  const cold = args.max <= 10 || args.feels <= 4;
-  if (cold || wet || args.wind >= 30)
-    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nСегодня лучше провести время в помещении: кафе, кино, боулинг, бильярд или SPA. Выберите вариант рядом и проверьте часы работы.";
-  if (args.max >= 18 && args.rainChance < 25 && args.wind < 25)
-    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПогода подходит для прогулки: можно выбрать парк, набережную или красивый городской маршрут.";
-  return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПодойдёт короткая прогулка с остановкой в уютном кафе. Возьмите одежду по погоде.";
-}
-
 function morningWeatherAdvice(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number; code: number }): string {
   const { min, max, feels, rainChance, rainMm, wind, code } = args;
   const wet = rainChance >= 40 || rainMm >= 0.5 || (code >= 51 && code <= 82);
@@ -3049,7 +3039,7 @@ async function morningGroupDigest(env: Env) {
             const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
             indoorForToday = max <= 10 || feels <= 4 || rainChance >= 40 || rainMm >= 0.5 || wind >= 30;
             sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));
-            sections.push(morningCoupleIdea({min,max,feels,rainChance,rainMm,wind}));
+
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
