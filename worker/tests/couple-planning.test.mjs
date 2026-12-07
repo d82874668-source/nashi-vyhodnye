@@ -106,7 +106,8 @@ test("planner excludes quests, horror rooms and VR experiences by category or ve
     { name: "Virtual Reality Club", category: "entertainment" },
     { name: "Квест-комната", category: "other" },
     { name: "Horror House", category: "other" },
-    { name: "VR", category: "other" }
+    { name: "VR", category: "other" },
+    { name: "Клуб виртуальной реальности", category: "entertainment" }
   ]) assert.equal(isExcludedActivity(place), true, place.name);
   for (const place of [
     { name: "Bowling City", category: "bowling" },
