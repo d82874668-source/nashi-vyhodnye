@@ -1951,7 +1951,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
       }
       return true;
     }
-    await tgSend(env, Number(msg.chat.id), "Готово! Наш чат подключён к вашему общему пространству. Теперь введите /menu — появится общее меню с кнопками. Упоминайте @"+env.BOT_USERNAME+" или отвечайте на мои сообщения, чтобы общаться со мной.", groupMenuMarkup(env));
+    await tgSend(env, Number(msg.chat.id), "Готово! Наш чат подключён к вашему общему пространству. Теперь введите /menu — появится общее меню с кнопками. После отключения режима приватности в BotFather можно писать мне обычными сообщениями без упоминания; также работают @упоминание и ответы на мои сообщения.", groupMenuMarkup(env));
     return true;
   }
   const binding: any = await env.DB.prepare("SELECT pair_id FROM couple_chats WHERE chat_id=?").bind(String(msg.chat.id)).first();
@@ -2018,7 +2018,7 @@ async function handleCoupleGroupMessage(env: Env, msg: any): Promise<boolean> {
     return false;
   }
   if (/^\/(help|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
-    await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! Упомяните @"+env.BOT_USERNAME+" или ответьте на моё сообщение. Подскажу идеи, посмотрю общие планы, календарь и погоду. Если напишете понятную задачу с датой — сохраню её в общие заметки и напомню в этом чате. Остальные изменения делаю только по вашей просьбе.");
+    await tgChatSend(env,msg.chat.id,"Я ваш помощник по выходным! После отключения режима приватности в BotFather просто пишите мне в общий чат обычным сообщением — без @упоминания. Также можно упомянуть меня или ответить на моё сообщение. Подскажу идеи, посмотрю общие планы, календарь и погоду. Если напишете понятную задачу с датой — сохраню её в общие заметки и напомню в этом чате. Остальные изменения делаю только по вашей просьбе.");
     return true;
   }
   const botUsername = String(env.BOT_USERNAME || "").replace(/^@/, "").replace(/[^a-z0-9_]/gi, "");
