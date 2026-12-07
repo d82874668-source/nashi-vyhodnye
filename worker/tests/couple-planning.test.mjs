@@ -95,3 +95,24 @@ test("ordinary statements are not treated as direct questions", () => {
     assert.equal(isDirectGroupQuestion(message), false, message);
   }
 });
+
+
+test("planner excludes quests, horror rooms and VR experiences by category or venue name", async () => {
+  const { isExcludedActivity } = await import("../src/couple-planning.ts");
+  for (const place of [
+    { name: "Quest Room", category: "escape_room" },
+    { name: "Комната страха", category: "entertainment" },
+    { name: "VR Arena", category: "arcade" },
+    { name: "Virtual Reality Club", category: "entertainment" },
+    { name: "Квест-комната", category: "other" },
+    { name: "Horror House", category: "other" },
+    { name: "VR", category: "other" }
+  ]) assert.equal(isExcludedActivity(place), true, place.name);
+  for (const place of [
+    { name: "Bowling City", category: "bowling" },
+    { name: "Компьютерный клуб", category: "pc_club" },
+    { name: "Игровой зал", category: "arcade" },
+    { name: "Картинг", category: "karting" },
+    { name: "Бильярд", category: "billiards" }
+  ]) assert.equal(isExcludedActivity(place), false, place.name);
+});
