@@ -2878,12 +2878,14 @@ function morningBestWeatherWindow(hourly: any, day: string): string {
   return "🕒 Лучшее окно для выхода: примерно " + String(hour).padStart(2,"0") + ":00–" + String(end).padStart(2,"0") + ":00 (осадки около " + Math.round(best.rain) + "%).";
 }
 
-function morningCoupleIdea(args: { max: number; rainChance: number; wind: number }): string {
-  if (args.rainChance >= 45 || args.max <= 7 || args.wind >= 30)
-    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nВыберите уютное место в помещении: кафе, кино, боулинг или SPA. Перед выходом проверьте часы работы и бронирование.";
+function morningCoupleIdea(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number }): string {
+  const wet = args.rainChance >= 40 || args.rainMm >= 0.5;
+  const cold = args.max <= 10 || args.feels <= 4;
+  if (cold || wet || args.wind >= 30)
+    return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nСегодня лучше провести время в помещении: кафе, кино, боулинг, бильярд или SPA. Выберите вариант рядом и проверьте часы работы.";
   if (args.max >= 18 && args.rainChance < 25 && args.wind < 25)
     return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПогода подходит для прогулки: можно выбрать парк, набережную или красивый городской маршрут.";
-  return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПодойдёт короткая прогулка с остановкой в уютном кафе. Возьмите лёгкую верхнюю одежду.";
+  return "❤️ ИДЕЯ ДЛЯ ВАС ДВОИХ\nПодойдёт короткая прогулка с остановкой в уютном кафе. Возьмите одежду по погоде.";
 }
 
 function morningWeatherAdvice(args: { min: number; max: number; feels: number; rainChance: number; rainMm: number; wind: number; code: number }): string {
@@ -2902,21 +2904,26 @@ function escapeTelegramHtml(value: string): string {
   return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
-async function morningCityPlaces(city: string, day: string): Promise<string[]> {
+async function morningCityPlaces(city: string, day: string, indoorOnly = false): Promise<string[]> {
   try {
     const places = await loadKatyushaCatalog();
     const local = places.filter(p =>
-      cityMatchesCatalog(String(p.city || ""), city) &&
-      !p.is_approx &&
-      p.verification_status !== "unverified" &&
-      p.verification_status !== "rejected" &&
-      p.status !== "inactive"
+      cityMatchesCatalog(String(p.city || ""), city) && !p.is_approx &&
+      p.verification_status !== "unverified" && p.verification_status !== "rejected" && p.status !== "inactive"
     );
     if (!local.length) return [];
-    const groups: { label: string; test: (p: KatyushaPlace) => boolean }[] = [
-      { label: "Куда сходить", test: p => /museum|attraction|historic|theatre|cultural|monument|viewpoint/i.test(p.category) },
-      { label: "Где погулять", test: p => /park|garden|nature|embankment|square|zoo/i.test(p.category) },
-      { label: "Где перекусить", test: p => /restaurant|cafe|foodcourt/i.test(p.category) }
+    const groups: { test: (p: KatyushaPlace) => boolean }[] = indoorOnly ? [
+      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
+      { test: p => /museum|theatre|cultural|cinema|attraction/i.test(p.category) },
+      { test: p => /bowling|billiard|gaming|entertainment|spa|bath|mall|shopping/i.test(p.category) },
+      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
+      { test: p => /museum|theatre|cultural|cinema|attraction/i.test(p.category) }
+    ] : [
+      { test: p => /park|garden|nature|embankment|square|zoo/i.test(p.category) },
+      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
+      { test: p => /museum|attraction|historic|theatre|cultural|monument|viewpoint/i.test(p.category) },
+      { test: p => /park|garden|nature|embankment|square|zoo/i.test(p.category) },
+      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) }
     ];
     const seed = Number(day.replace(/-/g, "")) || 1;
     const picked: KatyushaPlace[] = [];
@@ -2926,16 +2933,12 @@ async function morningCityPlaces(city: string, day: string): Promise<string[]> {
       candidates.sort((a,b) => a.title.localeCompare(b.title,"ru"));
       picked.push(candidates[(seed + i * 7) % candidates.length]);
     }
-    return picked.map((p, i) => {
+    return picked.map(p => {
       const link = p.map_url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.latitude + "," + p.longitude);
       const meta = [p.address, p.city].filter(Boolean).join(", ");
-      return "• <a href=\"" + escapeTelegramHtml(link) + "\">" + escapeTelegramHtml(p.title) + "</a>" +
-        (meta ? " — " + escapeTelegramHtml(meta) : "");
+      return "• <a href=\"" + escapeTelegramHtml(link) + "\">" + escapeTelegramHtml(p.title) + "</a>" + (meta ? " — " + escapeTelegramHtml(meta) : "");
     });
-  } catch (error) {
-    console.warn("Morning city places unavailable", error);
-    return [];
-  }
+  } catch (error) { console.warn("Morning city places unavailable", error); return []; }
 }
 
 async function telegramWebhookWatchdog(env: Env): Promise<void> {
@@ -3009,7 +3012,7 @@ async function morningGroupDigest(env: Env) {
   const day=part("year")+"-"+part("month")+"-"+part("day");
   const hour=Number(part("hour")), minute=Number(part("minute"));
   if(hour!==8 || minute>10) return;
-  const chats:any[]=(await env.DB.prepare(`SELECT cc.chat_id,cc.pair_id,p.city,p.lat,p.lon
+  const chats:any[]=(await env.DB.prepare(`SELECT cc.chat_id,cc.pair_id,p.city,p.lat,p.lon,p.start_date
     FROM couple_chats cc JOIN pairs p ON p.id=cc.pair_id`).all()).results;
   const weekdayNames=["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
   const dateObj=new Date(day+"T12:00:00+04:00");
@@ -3025,7 +3028,14 @@ async function morningGroupDigest(env: Env) {
     if(!claim.meta.changes) continue;
     try {
       const sections:string[]=[];
+      let indoorForToday = false;
       sections.push("☀️ ДОБРОЕ УТРО!\n"+weekday[0].toUpperCase()+weekday.slice(1)+", "+dateLabel+"\n📍 "+String(chat.city||"Город не указан"));
+      try {
+        const dayStatus = await status(env,pairId,String(chat.start_date || "2026-12-09"),[dnum(day)]);
+        const value = dayStatus[0]?.status;
+        if (value === "work") sections.push("💼 ВАШ ГРАФИК\nСегодня рабочий день — подберу идеи на вечер без долгих поездок.");
+        else if (value === "rest") sections.push("🎉 ВАШ ГРАФИК\nСегодня выходной — можно запланировать больше времени вместе.");
+      } catch (error) { console.warn("Morning couple schedule unavailable",error); }
       if(chat.lat!=null&&chat.lon!=null){
         try{
           const w=await weather(Number(chat.lat),Number(chat.lon)), d=w.daily, index=(d.time||[]).indexOf(day);
@@ -3037,8 +3047,9 @@ async function morningGroupDigest(env: Env) {
             const rainMm = Number(d.precipitation_sum?.[index] ?? 0);
             const wind = Number(d.wind_speed_10m_max?.[index] ?? 0);
             const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
+            indoorForToday = max <= 10 || feels <= 4 || rainChance >= 40 || rainMm >= 0.5 || wind >= 30;
             sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));
-            sections.push(morningCoupleIdea({max,rainChance,wind}));
+            sections.push(morningCoupleIdea({min,max,feels,rainChance,rainMm,wind}));
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
@@ -3085,17 +3096,25 @@ async function morningGroupDigest(env: Env) {
       if(own.length) sections.push("❤️ ВАШИ СОБЫТИЯ\n"+[...new Set(own)].join("\n"));
       const cityKey = String(chat.city || "").toLocaleLowerCase("ru").replace(/ё/g,"е").trim();
       const eventLinks = [
-        { label: "Event.Gun — концерты, театр, выставки и мастер-классы", url: "https://event.gun.az/en" },
-        { label: "iTicket — билеты и расписание событий", url: "https://iticket.az/en" }
+        { label: "Event.Gun — афиша мероприятий", url: "https://event.gun.az/en" },
+        { label: "iTicket — билеты и расписание", url: "https://iticket.az/en" }
       ];
-      if (/баку|baku/.test(cityKey)) eventLinks[0] = { label: "Афиша Баку — события по датам и категориям", url: "https://event.gun.az/en/baki" };
-      const eventsBlock = "🎟️ АФИША СОБЫТИЙ\\nАктуальные мероприятия и билеты в вашем городе:\\n" +
-        eventLinks.map(x => "• <a href=\"" + escapeTelegramHtml(x.url) + "\">" + escapeTelegramHtml(x.label) + "</a>").join("\\n") +
-        "\\nПеред поездкой проверьте дату, время и наличие билетов на странице организатора.";
-      sections.push(eventsBlock);
-
-      const cityPlaces = await morningCityPlaces(String(chat.city || ""), day);
-      if (cityPlaces.length) sections.push("📍 ИДЕИ ДЛЯ ВАС СЕГОДНЯ\\nПодобрал реальные места из каталога «Прогулки с Катюшей»:\\n" + cityPlaces.join("\\n"));
+      if (/баку|baku/.test(cityKey)) eventLinks[0] = { label: "Афиша Баку — события по датам", url: "https://event.gun.az/en/baki" };
+      let eventRows: any[] = [];
+      try { eventRows = await loadCityEvents(String(chat.city || ""),day,tomorrow); }
+      catch (error) { console.warn("Morning event list unavailable",error); }
+      const actualEvents = eventRows.slice(0,4);
+      if (actualEvents.length) {
+        sections.push("🎟️ СОБЫТИЯ БЛИЖАЙШИХ ДНЕЙ\\n" + actualEvents.map(event => {
+          const date = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long"}).format(new Date(String(event.date)+"T12:00:00+04:00"));
+          const venue = event.venue ? " · " + escapeTelegramHtml(String(event.venue).slice(0,90)) : "";
+          return "• <a href=\"" + escapeTelegramHtml(String(event.url)) + "\">" + escapeTelegramHtml(String(event.title)) + "</a> — " + date + venue;
+        }).join("\\n") + "\\nПроверьте время и наличие билетов на странице организатора.");
+      } else {
+        sections.push("🎟️ АФИША СОБЫТИЙ\\n" + eventLinks.map(x => "• <a href=\"" + escapeTelegramHtml(x.url) + "\">" + escapeTelegramHtml(x.label) + "</a>").join("\\n") + "\\nКонкретные мероприятия на ближайшие дни пока не удалось подтвердить.");
+      }
+      const cityPlaces = await morningCityPlaces(String(chat.city || ""), day, indoorForToday);
+      if (cityPlaces.length) sections.push("📍 ИДЕИ ДЛЯ ВАС СЕГОДНЯ\\n" + (indoorForToday ? "Из-за погоды выбрал варианты в помещении:" : "Подобрал реальные места из каталога «Прогулки с Катюшей»:") + "\\n" + cityPlaces.join("\\n"));
 
       sections.push("💛 Пусть день будет хорошим! Если планируете прогулку — загляните в меню /menu.");
       const sent=await tgChatSend(env,Number(chat.chat_id),sections.join("\n\n"),undefined,"HTML");
