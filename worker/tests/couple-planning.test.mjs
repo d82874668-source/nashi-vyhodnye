@@ -29,6 +29,21 @@ test("the word 'другое' continues an active outing conversation", () => {
   assert.equal(isContextualGroupFollowup("ЕЩЁ ВАРИАНТЫ", history), true);
 });
 
+test("clear more-options replies continue even if previous answer has no outing keywords", () => {
+  const history = [
+    { role: "user", content: "Подбери идеи на выходной" },
+    { role: "assistant", content: "Можно выбрать один из этих вариантов: A, B или C." }
+  ];
+  for (const reply of ["ещё варианты", "ЕЩЁ ВАРИАНТЫ", "предложи ещё", "давай другие", "а что ещё?", "покажи ещё", "есть ещё идеи"]) {
+    assert.equal(isContextualGroupFollowup(reply, history), true, reply);
+  }
+});
+
+test("more-options phrase without a recent assistant answer stays quiet", () => {
+  const history = [{ role: "user", content: "Сегодня купили продукты" }];
+  assert.equal(isContextualGroupFollowup("ещё варианты", history), false);
+});
+
 test("short constraints continue an active outing conversation", () => {
   const history = [{ role: "assistant", content: "Можно сходить в кафе или в парк." }];
   for (const reply of ["подешевле", "поближе", "а если дождь?", "давай", "не подходит"]) {
