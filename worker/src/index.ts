@@ -223,6 +223,31 @@ const CATS: Record<string, string> = {
   hookah_lounge: '["amenity"="hookah"]', brewery: '["craft"="brewery"]'
 };
 
+const tripTimezone = (city: string) => /екатеринбург|yekaterinburg/i.test(city) ? "Asia/Yekaterinburg" : "Asia/Baku";
+async function applyScheduledPairLocations(env: Env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS pair_location_trips (
+    pair_id INTEGER PRIMARY KEY, original_city TEXT NOT NULL, original_lat REAL, original_lon REAL,
+    trip_city TEXT NOT NULL, trip_lat REAL NOT NULL, trip_lon REAL NOT NULL,
+    start_date TEXT NOT NULL, end_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled'
+  )`).run();
+  const trips:any[]=(await env.DB.prepare("SELECT * FROM pair_location_trips WHERE status IN ('scheduled','active')").all()).results;
+  for (const trip of trips) {
+    const tz=tripTimezone(String(trip.trip_city||""));
+    const parts=new Intl.DateTimeFormat("en-CA",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const part=(name:string)=>parts.find(x=>x.type===name)?.value||"00";
+    const today=part("year")+"-"+part("month")+"-"+part("day");
+    if (today >= String(trip.start_date) && today <= String(trip.end_date)) {
+      if (trip.status !== "active") {
+        await env.DB.prepare("UPDATE pairs SET city=?,lat=?,lon=? WHERE id=?").bind(trip.trip_city,trip.trip_lat,trip.trip_lon,trip.pair_id).run();
+        await env.DB.prepare("UPDATE pair_location_trips SET status='active' WHERE pair_id=?").bind(trip.pair_id).run();
+      }
+    } else if (today > String(trip.end_date)) {
+      await env.DB.prepare("UPDATE pairs SET city=?,lat=?,lon=? WHERE id=?").bind(trip.original_city,trip.original_lat,trip.original_lon,trip.pair_id).run();
+      await env.DB.prepare("UPDATE pair_location_trips SET status='restored' WHERE pair_id=?").bind(trip.pair_id).run();
+    }
+  }
+}
+
 async function weather(lat: number, lon: number) {
   const params = new URLSearchParams({
     latitude: String(lat), longitude: String(lon), timezone: "auto", forecast_days: "7",
@@ -370,6 +395,7 @@ async function status(env: Env, pid: number, start: string, days: number[]) {
 
 async function api(req: Request, env: Env, path: string): Promise<Response> {
   const u = await auth(req, env), m = req.method, db = env.DB;
+  await applyScheduledPairLocations(env);
   const body: any = m === "GET" || m === "DELETE" ? {} : await req.json().catch(() => ({}));
   const coords = async () => { const p: any = await db.prepare("SELECT lat,lon,city FROM pairs WHERE id=?").bind(pairOf(u)).first(); if (!p) throw new HttpErr(404, "Общее пространство не найдено"); if (p.lat != null && p.lon != null) return p as { lat: number; lon: number }; const city = String(p.city || "").trim().toLocaleLowerCase("ru"); const centers: Record<string,{lat:number;lon:number}> = { "баку": {lat:40.4093,lon:49.8671}, "baku": {lat:40.4093,lon:49.8671} }; const fallback = centers[city]; if (fallback) return fallback; throw new HttpErr(400, "Укажите местоположение в профиле — оно нужно для погоды и поиска мест"); };
   let g: RegExpMatchArray | null;
@@ -1583,7 +1609,7 @@ async function chatAssistantReply(env: Env, chatId: number | string, pairId: num
     } catch { /* place search is optional; the assistant still has calendar and weather context */ }
   }
   const context = {
-    current_date: today, timezone: "Asia/Baku", city: pair.city || "не указан",
+    current_date: today, timezone: tripTimezone(String(pair.city || "")), city: pair.city || "не указан",
     couple_calendar_anchor: pair.start_date || null,
     calendar_next_14_days: calendarWithPlans,
     free_days_for_outings: freeDays,
@@ -3232,6 +3258,7 @@ export default {
   },
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil((async()=> {
+      try { await applyScheduledPairLocations(env); } catch (error) { console.error("Scheduled pair location update failed",error); }
       // Isolate reminder pipelines: a transient failure in one must not suppress the others.
       try { await dueNotes(env); } catch (error) { console.error("Due task reminders failed",error); }
       try { await importantDateReminders(env); } catch (error) { console.error("Important date reminders failed",error); }
