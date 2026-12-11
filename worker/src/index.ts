@@ -107,17 +107,21 @@ async function loadCityEvents(city: string, fromDay: string, throughDay: string)
         if (end < fromDay || start > throughDay) continue;
         const href = match[1].startsWith("http") ? match[1] : new URL(match[1],feed.url).toString();
         const category = /concert|live|band|dj|music/i.test(combined) ? "Концерт" : /theatre|play| спектак/i.test(combined) ? "Театр" : /exhibition|gallery|музе/i.test(combined) ? "Выставка" : /festival/i.test(combined) ? "Фестиваль" : /masterclass|workshop/i.test(combined) ? "Мастер-класс" : /cinema|film|screening/i.test(combined) ? "Кино" : "Мероприятие";
-        const location = tail.match(/(?:\d{1,2}[./-]\d{1,2}[./-]\d{4})\s*([^.!?]{3,100})/);
-        results.push({title,category,date:start,end_date:end,venue:location ? location[1].trim() : null,url:href,source:feed.name});
+         const location = tail.match(/(?:\d{1,2}[./-]\d{1,2}[./-]\d{4})\s*([^.!?]{3,100})/);
+         const venueText = location ? location[1].trim().replace(/^[·–—-]+\s*/,"") : "";
+         const venue = venueText && !/^\d{1,2}\b/.test(venueText) && !/^\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(venueText) ? venueText : null;
+         results.push({title,category,date:start,end_date:end,venue,url:href,source:feed.name});
       }
     } catch (error) { console.warn("City event feed unavailable",feed.name,error); }
   }
-  const unique = new Map<string,any>();
-  for (const event of results) {
-    const key = (event.title+"|"+event.date).toLocaleLowerCase("ru");
-    if (!unique.has(key)) unique.set(key,event);
-  }
-  return [...unique.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(0,30);
+   const unique = new Map<string,any>();
+   for (const event of results) {
+     if (String(event.end_date || event.date) < fromDay || String(event.date) > throughDay) continue;
+     const key = String(event.url || (event.title+"|"+event.date)).split("?")[0].toLocaleLowerCase("ru");
+     const previous = unique.get(key);
+     if (!previous || String(event.title).length > String(previous.title).length) unique.set(key,event);
+   }
+   return [...unique.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(0,30);
 }
 
 type KatyushaPlace = { id:number; title:string; description?:string|null; category:string; latitude:number; longitude:number; image?:string|null; region?:string|null; city?:string|null; address?:string|null; opening_hours?:string|null; website?:string|null; map_url?:string|null; status?:string; verification_status?:string; is_approx?:boolean };
@@ -2971,12 +2975,14 @@ async function morningCityPlaces(city: string, day: string, indoorOnly = false):
       p.verification_status !== "unverified" && p.verification_status !== "rejected" && p.status !== "inactive"
     );
     if (!local.length) return [];
-    const groups: { test: (p: KatyushaPlace) => boolean }[] = indoorOnly ? [
-      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
-      { test: p => /museum|theatre|cultural|cinema|attraction/i.test(p.category) },
-      { test: p => /bowling|billiard|gaming|entertainment|spa|bath|mall|shopping/i.test(p.category) },
-      { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
-      { test: p => /museum|theatre|cultural|cinema|attraction/i.test(p.category) }
+     const isIndoor = (p: KatyushaPlace) => !/колесо обозрения|ferris wheel|observation wheel|парк|набережн|бульвар|пляж|beach|waterfront|promenade/i.test(p.title+" "+String(p.category||"")) &&
+       /restaurant|cafe|foodcourt|museum|theatre|cultural|cinema|bowling|billiard|gaming|entertainment|spa|bath|mall|shopping/i.test(p.category);
+     const groups: { test: (p: KatyushaPlace) => boolean }[] = indoorOnly ? [
+       { test: p => /museum|theatre|cultural|cinema/i.test(p.category) && isIndoor(p) },
+       { test: p => /bowling|billiard|gaming|entertainment|spa|bath/i.test(p.category) && isIndoor(p) },
+       { test: p => /restaurant|cafe|foodcourt/i.test(p.category) && isIndoor(p) },
+       { test: p => /museum|theatre|cultural|cinema/i.test(p.category) && isIndoor(p) },
+       { test: p => /bowling|billiard|gaming|entertainment|spa|bath|mall|shopping/i.test(p.category) && isIndoor(p) }
     ] : [
       { test: p => /park|garden|nature|embankment|square|zoo/i.test(p.category) },
       { test: p => /restaurant|cafe|foodcourt/i.test(p.category) },
@@ -2992,11 +2998,16 @@ async function morningCityPlaces(city: string, day: string, indoorOnly = false):
       candidates.sort((a,b) => a.title.localeCompare(b.title,"ru"));
       picked.push(candidates[(seed + i * 7) % candidates.length]);
     }
-    return picked.map(p => {
-      const link = p.map_url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.latitude + "," + p.longitude);
-      const meta = [p.address, p.city].filter(Boolean).join(", ");
-      return "• <a href=\"" + escapeTelegramHtml(link) + "\">" + escapeTelegramHtml(p.title) + "</a>" + (meta ? " — " + escapeTelegramHtml(meta) : "");
-    });
+     return picked.map(p => {
+       const query = encodeURIComponent([p.title,p.address].filter(Boolean).join(" "));
+       const coords = encodeURIComponent(p.latitude + "," + p.longitude);
+       const google = "https://www.google.com/maps/search/?api=1&query=" + coords;
+       const twoGis = "https://2gis.az/baku/search/" + query;
+       const yandex = "https://yandex.az/maps/?text=" + query;
+       const meta = [p.address, p.city].filter(Boolean).join(", ");
+       const links = '<a href="' + google + '">Google Maps</a> · <a href="' + twoGis + '">2ГИС</a> · <a href="' + yandex + '">Яндекс Карты</a>';
+       return "• <b>" + escapeTelegramHtml(p.title) + "</b>" + (meta ? " — " + escapeTelegramHtml(meta) : "") + "\n" + links;
+     });
   } catch (error) { console.warn("Morning city places unavailable", error); return []; }
 }
 
@@ -3107,8 +3118,8 @@ async function morningGroupDigest(env: Env) {
             const wind = Number(d.wind_speed_10m_max?.[index] ?? 0);
             const advice = morningWeatherAdvice({ min, max, feels, rainChance, rainMm, wind, code: Number(d.weather_code[index]) });
             indoorForToday = max <= 10 || feels <= 4 || rainChance >= 40 || rainMm >= 0.5 || wind >= 30;
-            sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+morningBestWeatherWindow(w.hourly,day));
-
+             const windowAdvice = max <= 10 || feels <= 4 || wind >= 30 ? "🕒 Комфортного окна для прогулки сегодня нет — лучше выбрать помещение." : morningBestWeatherWindow(w.hourly,day);
+             sections.push("🌤️ ПОГОДА\nСейчас: "+weatherDescription(Number(current.weather_code))+", "+Math.round(Number(current.temperature_2m))+"°C (ощущается как "+Math.round(feels)+"°C).\nДнём: "+weatherDescription(Number(d.weather_code[index]))+", "+Math.round(min)+"…"+Math.round(max)+"°C. Осадки: "+rainChance+"% (до "+rainMm+" мм). Ветер до "+Math.round(wind)+" км/ч.\n"+advice+"\n"+windowAdvice);
           } else sections.push("🌤️ ПОГОДА\nПрогноз на сегодня пока недоступен.");
         }catch{sections.push("🌤️ ПОГОДА\nНе удалось получить прогноз сегодня.");}
       } else sections.push("🌤️ ПОГОДА\nВ общем пространстве пока не указаны координаты города.");
